@@ -760,8 +760,8 @@ def plot_kv_key_tails(tails_raw):
                   label=f"{m}  ($\\bar{{\\kappa}}$ = {kappa:.1f})")
     ax_a.set_ylabel("Anteil der Key-Werte mit $|z| > t$")
     ax_a.set_title("(a) alle Layer gemittelt", fontsize=10)
-    ax_a.legend(loc="upper right", fontsize=8.5, frameon=True)
 
+    layer0_lines = []
     for m in ("Qwen2-7B", "Qwen3-8B"):
         if m not in tails_raw:
             continue
@@ -770,12 +770,21 @@ def plot_kv_key_tails(tails_raw):
         keep = s > 0
         color, ls = style[m]
         k0 = layer0[0]["key"]["kurtosis"]
-        ax_b.plot(t[keep], s[keep], color=color, ls=ls, lw=2,
-                  label=f"{m}, Layer 0  ($\\kappa$ = {k0:.1f})")
+        layer0_lines += ax_b.plot(t[keep], s[keep], color=color, ls=ls, lw=2,
+                                  label=f"{m}, Layer 0  ($\\kappa$ = {k0:.1f})")
     ax_b.set_title("(b) Layer 0 der beiden Qwen-Modelle", fontsize=10)
-    ax_b.legend(loc="upper right", fontsize=8.5, frameon=True)
+    # Ohne den Eintrag fuer N(0,1), der unten steht: Mit drei Zeilen reichte
+    # die Legende bis an das Plateau von Qwen3-8B heran.
+    ax_b.legend(handles=layer0_lines, loc="upper right", fontsize=8.5, frameon=True)
 
     fig.tight_layout()
+    # Legende fuer (a) unter beide Teilbilder statt in die Achse: Dort liefen
+    # die Kurven von Qwen2-7B und Qwen3-8B zwischen 9 und 12 Sigma durch sie
+    # hindurch, und ausserhalb verdeckt sie bei keiner Datenlage etwas. Erst
+    # nach tight_layout gesetzt, damit die Achsen sitzen wie zuvor; save_fig
+    # nimmt sie ueber bbox_inches="tight" mit.
+    fig.legend(*ax_a.get_legend_handles_labels(), loc="upper center",
+               bbox_to_anchor=(0.5, 0.03), ncol=3, fontsize=8.5, frameon=False)
     save_fig(fig, "kv_key_tails.pdf", 8)
     plt.close(fig)
 
