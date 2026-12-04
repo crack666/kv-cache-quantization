@@ -123,6 +123,11 @@ Das GPU-Tor fragt das Skript vor jedem Schritt mit Auslastung, im Lauf jede Minu
 brechen den Schritt ab, die eigene Last nicht. Ein abgebrochener Schritt beginnt nach
 dem Öffnen von vorn.
 
+Fertige Schritte nicht wiederholen: `NUR="q38-q8 q4-f16"` in der Umgebung fährt nur die
+genannten Schritte. Unter WMI geht das am einfachsten über ein Startskript, das `NUR`
+exportiert und dann `exec bash .../nacht_qwen4.sh` aufruft. Das laufende Skript nicht
+ändern, auch keinen Kommentar: bash liest es während des Laufs stückweise nach.
+
 ## Messprotokoll
 
 Pro Zelle (Gewichts-Quant × KV-Typ × Kontextlänge):
