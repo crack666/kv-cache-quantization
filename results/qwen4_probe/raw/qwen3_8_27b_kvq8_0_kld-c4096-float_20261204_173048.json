@@ -1,0 +1,351 @@
+{
+  "schema_version": "2.1",
+  "experiment_id": "qwen3_8_27b_kvq8_0_kld-c4096-float_20261204_173048",
+  "timestamp": "2026-12-04T17:32:56",
+  "model": "qwen3.8:27b",
+  "model_config": {
+    "family": "qwen35",
+    "parameter_size": "27.3B",
+    "quantization_level": "Q4_K_M",
+    "architecture": "qwen35",
+    "num_layers": 65,
+    "num_q_heads": 24,
+    "num_kv_heads": 4,
+    "head_dim_k": 256,
+    "head_dim_v": 256,
+    "max_position_embeddings": 262144,
+    "full_attention_interval": 4,
+    "gqa_ratio": "6:1",
+    "kv_bearing_layers": 16
+  },
+  "runtime": {
+    "engine": "ollama/llama.cpp",
+    "host": "http://127.0.0.1:11435",
+    "weight_quant": "Q4_K_M",
+    "note": "Gewichte GGUF-quantisiert, nicht FP16 wie in der Arbeit; KV-Quantisierung durch llama.cpp, nicht quanto/HQQ."
+  },
+  "kv_quant": {
+    "enabled": true,
+    "kv_cache_type": "q8_0",
+    "backend": "llama.cpp",
+    "analytic_bytes_per_token": 34816.0
+  },
+  "hardware": {
+    "gpu_name": "NVIDIA GeForce RTX 5090",
+    "vram_total_mb": 32607.0,
+    "driver_version": "621.40"
+  },
+  "config": {
+    "seed": 42,
+    "warmup_runs": 1,
+    "measure_runs": 3,
+    "decode_tokens": 128,
+    "needle_depths": [
+      0.1,
+      0.25,
+      0.5,
+      0.75,
+      0.9
+    ],
+    "chars_per_token": 0.0
+  },
+  "measurements": [],
+  "kld": {
+    "engine": "llama.cpp llama-perplexity",
+    "runner": "wsl:/home/crack/src/llama.cpp-b12973/build/bin/llama-perplexity",
+    "reference_kv": "f16",
+    "context": 4096,
+    "chunks": 16,
+    "text": "wiki.test.raw",
+    "extra_args": [],
+    "gguf_blobs": [
+      "sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d"
+    ],
+    "types": {
+      "bf16": {
+        "ppl": 6.066799,
+        "ppl_base": 6.066017,
+        "ppl_ratio": 1.000129,
+        "delta_ppl": 0.000782,
+        "kld_mean": 0.00071,
+        "kld_median": 0.000218,
+        "kld_p99": 0.004385,
+        "kld_max": 3.291671,
+        "same_top_p_pct": 99.108,
+        "stats": {
+          "Mean PPL(Q)": {
+            "value": 6.066799,
+            "err": 0.080415
+          },
+          "Mean PPL(base)": {
+            "value": 6.066017,
+            "err": 0.080305
+          },
+          "Cor(ln(PPL(Q)), ln(PPL(base)))": {
+            "value": 99.97,
+            "unit": "%"
+          },
+          "Mean ln(PPL(Q)/PPL(base))": {
+            "value": 0.000129,
+            "err": 0.000299
+          },
+          "Mean PPL(Q)/PPL(base)": {
+            "value": 1.000129,
+            "err": 0.000299
+          },
+          "Mean PPL(Q)-PPL(base)": {
+            "value": 0.000782,
+            "err": 0.001813
+          },
+          "Mean KLD": {
+            "value": 0.00071,
+            "err": 0.000139
+          },
+          "Maximum KLD": {
+            "value": 3.291671
+          },
+          "99.9% KLD": {
+            "value": 0.02495
+          },
+          "99.0% KLD": {
+            "value": 0.004385
+          },
+          "95.0% KLD": {
+            "value": 0.001449
+          },
+          "90.0% KLD": {
+            "value": 0.000923
+          },
+          "Median KLD": {
+            "value": 0.000218
+          },
+          "10.0% KLD": {
+            "value": 2e-06
+          },
+          "5.0% KLD": {
+            "value": 0.0
+          },
+          "1.0% KLD": {
+            "value": -1e-06
+          },
+          "0.1% KLD": {
+            "value": -1.4e-05
+          },
+          "Minimum KLD": {
+            "value": -5.1e-05
+          },
+          "Mean Δp": {
+            "value": 0.008,
+            "err": 0.004,
+            "unit": "%"
+          },
+          "Maximum Δp": {
+            "value": 69.13,
+            "unit": "%"
+          },
+          "99.9% Δp": {
+            "value": 4.755,
+            "unit": "%"
+          },
+          "99.0% Δp": {
+            "value": 1.792,
+            "unit": "%"
+          },
+          "95.0% Δp": {
+            "value": 0.841,
+            "unit": "%"
+          },
+          "90.0% Δp": {
+            "value": 0.487,
+            "unit": "%"
+          },
+          "75.0% Δp": {
+            "value": 0.102,
+            "unit": "%"
+          },
+          "Median Δp": {
+            "value": 0.0,
+            "unit": "%"
+          },
+          "25.0% Δp": {
+            "value": -0.099,
+            "unit": "%"
+          },
+          "10.0% Δp": {
+            "value": -0.477,
+            "unit": "%"
+          },
+          "5.0% Δp": {
+            "value": -0.819,
+            "unit": "%"
+          },
+          "1.0% Δp": {
+            "value": -1.786,
+            "unit": "%"
+          },
+          "0.1% Δp": {
+            "value": -4.293,
+            "unit": "%"
+          },
+          "Minimum Δp": {
+            "value": -12.398,
+            "unit": "%"
+          },
+          "RMS Δp": {
+            "value": 0.789,
+            "err": 0.096,
+            "unit": "%"
+          },
+          "Same top p": {
+            "value": 99.108,
+            "err": 0.052,
+            "unit": "%"
+          }
+        }
+      },
+      "f8_e4m3": {
+        "ppl": 6.07585,
+        "ppl_base": 6.066017,
+        "ppl_ratio": 1.001621,
+        "delta_ppl": 0.009833,
+        "kld_mean": 0.001209,
+        "kld_median": 0.000394,
+        "kld_p99": 0.008545,
+        "kld_max": 2.68274,
+        "same_top_p_pct": 98.705,
+        "stats": {
+          "Mean PPL(Q)": {
+            "value": 6.07585,
+            "err": 0.080573
+          },
+          "Mean PPL(base)": {
+            "value": 6.066017,
+            "err": 0.080305
+          },
+          "Cor(ln(PPL(Q)), ln(PPL(base)))": {
+            "value": 99.96,
+            "unit": "%"
+          },
+          "Mean ln(PPL(Q)/PPL(base))": {
+            "value": 0.00162,
+            "err": 0.000365
+          },
+          "Mean PPL(Q)/PPL(base)": {
+            "value": 1.001621,
+            "err": 0.000366
+          },
+          "Mean PPL(Q)-PPL(base)": {
+            "value": 0.009833,
+            "err": 0.002227
+          },
+          "Mean KLD": {
+            "value": 0.001209,
+            "err": 0.000118
+          },
+          "Maximum KLD": {
+            "value": 2.68274
+          },
+          "99.9% KLD": {
+            "value": 0.047672
+          },
+          "99.0% KLD": {
+            "value": 0.008545
+          },
+          "95.0% KLD": {
+            "value": 0.002915
+          },
+          "90.0% KLD": {
+            "value": 0.00182
+          },
+          "Median KLD": {
+            "value": 0.000394
+          },
+          "10.0% KLD": {
+            "value": 6e-06
+          },
+          "5.0% KLD": {
+            "value": 1e-06
+          },
+          "1.0% KLD": {
+            "value": -1e-06
+          },
+          "0.1% KLD": {
+            "value": -1e-05
+          },
+          "Minimum KLD": {
+            "value": -3.7e-05
+          },
+          "Mean Δp": {
+            "value": -0.014,
+            "err": 0.006,
+            "unit": "%"
+          },
+          "Maximum Δp": {
+            "value": 37.863,
+            "unit": "%"
+          },
+          "99.9% Δp": {
+            "value": 6.741,
+            "unit": "%"
+          },
+          "99.0% Δp": {
+            "value": 2.436,
+            "unit": "%"
+          },
+          "95.0% Δp": {
+            "value": 1.076,
+            "unit": "%"
+          },
+          "90.0% Δp": {
+            "value": 0.624,
+            "unit": "%"
+          },
+          "75.0% Δp": {
+            "value": 0.124,
+            "unit": "%"
+          },
+          "Median Δp": {
+            "value": -0.0,
+            "unit": "%"
+          },
+          "25.0% Δp": {
+            "value": -0.145,
+            "unit": "%"
+          },
+          "10.0% Δp": {
+            "value": -0.661,
+            "unit": "%"
+          },
+          "5.0% Δp": {
+            "value": -1.105,
+            "unit": "%"
+          },
+          "1.0% Δp": {
+            "value": -2.65,
+            "unit": "%"
+          },
+          "0.1% Δp": {
+            "value": -6.468,
+            "unit": "%"
+          },
+          "Minimum Δp": {
+            "value": -69.742,
+            "unit": "%"
+          },
+          "RMS Δp": {
+            "value": 1.022,
+            "err": 0.082,
+            "unit": "%"
+          },
+          "Same top p": {
+            "value": 98.705,
+            "err": 0.062,
+            "unit": "%"
+          }
+        }
+      }
+    },
+    "reference_ppl": 6.0689,
+    "reference_ppl_err": 0.08045
+  }
+}

@@ -1,0 +1,405 @@
+{
+  "schema_version": "2.1",
+  "experiment_id": "qwen4_ud_35b_a3b_q4_k_xl_kvq8_0_qwen4-udq4kxl-0.40.21_20261204_165341",
+  "timestamp": "2026-12-04T17:07:16",
+  "model": "qwen4-ud:35b-a3b-q4_K_XL",
+  "model_config": {
+    "family": "qwen4exp",
+    "parameter_size": "56.4B",
+    "quantization_level": "Q4_K_M",
+    "architecture": "qwen4exp",
+    "num_layers": 41,
+    "num_q_heads": 16,
+    "num_kv_heads": 2,
+    "head_dim_k": 256,
+    "head_dim_v": 256,
+    "max_position_embeddings": 1048576,
+    "full_attention_interval": 4,
+    "gqa_ratio": "8:1",
+    "kv_bearing_layers": 10
+  },
+  "runtime": {
+    "engine": "ollama/llama.cpp",
+    "host": "http://127.0.0.1:11435",
+    "weight_quant": "Q4_K_M",
+    "note": "Gewichte GGUF-quantisiert, nicht FP16 wie in der Arbeit; KV-Quantisierung durch llama.cpp, nicht quanto/HQQ."
+  },
+  "kv_quant": {
+    "enabled": true,
+    "kv_cache_type": "q8_0",
+    "backend": "llama.cpp",
+    "analytic_bytes_per_token": 10880.0
+  },
+  "hardware": {
+    "gpu_name": "NVIDIA GeForce RTX 5090",
+    "vram_total_mb": 32607.0,
+    "driver_version": "621.40"
+  },
+  "config": {
+    "seed": 42,
+    "warmup_runs": 1,
+    "measure_runs": 2,
+    "decode_tokens": 256,
+    "needle_depths": [
+      0.1,
+      0.25,
+      0.5,
+      0.75,
+      0.9
+    ],
+    "chars_per_token": 4.4686
+  },
+  "measurements": [
+    {
+      "context_len": 8192,
+      "prompt_tokens_measured": 8081,
+      "prefill_ms": 10340.58,
+      "prefill_ms_runs": [
+        15967.957,
+        4713.203
+      ],
+      "prefill_n_runs": 2,
+      "prefill_tokens_per_sec": 1110.31,
+      "decode_ms": 691.847,
+      "decode_ms_runs": [
+        784.063,
+        599.631
+      ],
+      "decode_n_runs": 2,
+      "decode_tokens": 256,
+      "decode_tokens_per_sec": 125.08,
+      "buffers": {
+        "model_gpu_mib": 23290.7,
+        "model_cpu_mib": 10986.57,
+        "model_cpu_mib_sum": 11259.38,
+        "model_cpu_mib_n": 2,
+        "kv_mib": 85.0,
+        "kv_mib_sum": 126.25,
+        "kv_mib_n": 4,
+        "recurrent_state_mib": 71.49,
+        "compute_gpu_mib": 140.95,
+        "compute_gpu_mib_sum": 502.86,
+        "compute_gpu_mib_n": 4,
+        "compute_host_mib": 22.25,
+        "compute_host_mib_sum": 88.92,
+        "compute_host_mib_n": 4,
+        "clip_mib": 857.6,
+        "total_gpu_mib": 24848.9,
+        "kv_context_scaling_mib": 85.0,
+        "kv_type_verified": false,
+        "kv_type_measured": null
+      },
+      "ollama_ps": {
+        "size_bytes": 24928604650,
+        "size_vram_bytes": 24928604650,
+        "size_vram_mib": 23773.8
+      },
+      "vram_peak_mb": 31290.0,
+      "vram_baseline_mb": 5696.0,
+      "quality": {
+        "multi_needle": {
+          "facts": 5,
+          "hits": 5,
+          "hit_rate": 1.0,
+          "per_fact": {
+            "Serverraum Dresden": true,
+            "Notstromaggregat Leipzig": true,
+            "Kuehlkreislauf Muenchen": true,
+            "Ersatzteillager Hamburg": true,
+            "Rechenzentrum Berlin": true
+          },
+          "answer": "Rechenzentrum Berlin=0008003\nErsatzteillager Hamburg=0008010\nKuehlkreislauf Muenchen=0008017\nNotstromaggregat Leipzig=0008024\nServerraum Dresden=0008031"
+        },
+        "verbatim": {
+          "exact": true,
+          "similarity": 1.0,
+          "checksum_correct": true,
+          "factor_correct": true,
+          "clamp_correct": true,
+          "answer_len": 243,
+          "answer": "def rescale_tile(tile, factor=0.375, clamp=(-2048, 2048)):\n    lo, hi = clamp\n    scaled = [min(max(int(v * factor), lo), hi) for v in tile]\n    checksum = sum(scaled) % 65521\n    return {\"tile\": scaled, \"checksum\": checksum, \"factor\": factor}"
+        },
+        "greedy_samples": [
+          {
+            "task_index": 0,
+            "task": "Fasse den obigen Text in genau drei Saetzen zusammen.",
+            "output": "Die Verwaltung des Gebäudes plant die Wartung der Lüftungsanlage. Mitarbeiterinnen und Mitarbeiter werden gebeten, die Hinweise am schwarzen Brett zu beachten. Der Empfang bleibt während der Umbauphase durchgehend besetzt.",
+            "eval_count": 47
+          },
+          {
+            "task_index": 1,
+            "task": "Schreibe eine Python-Funktion, die aus dem obigen Text alle genannten Nummern ex",
+            "output": "```python\nimport re\n\ndef extract_numbers(text: str) -> list[int]:\n    \"\"\"Extrahiert alle im Text vorkommenden Zahlen und gibt eine sortierte Liste zurück.\"\"\"\n    numbers = re.findall(r'\\b\\d+\\b', text)\n    return sorted(int(n) for n in numbers)\n```\n\nDer obige Text enthält allerdings **keinerlei Zahlen** – er besteht ausschließlich aus dem wiederholten Absatz über die Wartung der Lüftungsanlage. Die Funktion würde daher eine leere Liste `[]` zurückgeben.",
+            "eval_count": 117
+          }
+        ]
+      },
+      "needle": {
+        "trials": 5,
+        "successes": 5,
+        "success_rate": 1.0,
+        "per_depth": {
+          "0.1": {
+            "code": "000810",
+            "hit": true,
+            "answer": "000810"
+          },
+          "0.25": {
+            "code": "000825",
+            "hit": true,
+            "answer": "000825"
+          },
+          "0.5": {
+            "code": "000850",
+            "hit": true,
+            "answer": "000850"
+          },
+          "0.75": {
+            "code": "000875",
+            "hit": true,
+            "answer": "000875"
+          },
+          "0.9": {
+            "code": "000890",
+            "hit": true,
+            "answer": "000890"
+          }
+        }
+      }
+    },
+    {
+      "context_len": 32768,
+      "prompt_tokens_measured": 32379,
+      "prefill_ms": 10325.141,
+      "prefill_ms_runs": [
+        6188.617,
+        14461.665
+      ],
+      "prefill_n_runs": 2,
+      "prefill_tokens_per_sec": 3735.49,
+      "decode_ms": 879.457,
+      "decode_ms_runs": [
+        1086.925,
+        671.99
+      ],
+      "decode_n_runs": 2,
+      "decode_tokens": 256,
+      "decode_tokens_per_sec": 123.02,
+      "buffers": {
+        "model_gpu_mib": 23290.7,
+        "model_cpu_mib": 10986.57,
+        "model_cpu_mib_sum": 11259.38,
+        "model_cpu_mib_n": 2,
+        "kv_mib": 340.0,
+        "kv_mib_sum": 505.0,
+        "kv_mib_n": 4,
+        "recurrent_state_mib": 71.49,
+        "compute_gpu_mib": 191.89,
+        "compute_gpu_mib_sum": 617.54,
+        "compute_gpu_mib_n": 4,
+        "compute_host_mib": 28.6,
+        "compute_host_mib_sum": 114.32,
+        "compute_host_mib_n": 4,
+        "clip_mib": 857.6,
+        "total_gpu_mib": 25342.33,
+        "kv_context_scaling_mib": 340.0,
+        "kv_type_verified": false,
+        "kv_type_measured": null
+      },
+      "ollama_ps": {
+        "size_bytes": 24994602023,
+        "size_vram_bytes": 24994602023,
+        "size_vram_mib": 23836.7
+      },
+      "vram_peak_mb": 31382.0,
+      "vram_baseline_mb": 5686.0,
+      "quality": {
+        "multi_needle": {
+          "facts": 5,
+          "hits": 5,
+          "hit_rate": 1.0,
+          "per_fact": {
+            "Serverraum Dresden": true,
+            "Notstromaggregat Leipzig": true,
+            "Kuehlkreislauf Muenchen": true,
+            "Ersatzteillager Hamburg": true,
+            "Rechenzentrum Berlin": true
+          },
+          "answer": "Rechenzentrum Berlin=0032003\nErsatzteillager Hamburg=0032010\nKuehlkreislauf Muenchen=0032017\nNotstromaggregat Leipzig=0032024\nServerraum Dresden=0032031"
+        },
+        "verbatim": {
+          "exact": true,
+          "similarity": 1.0,
+          "checksum_correct": true,
+          "factor_correct": true,
+          "clamp_correct": true,
+          "answer_len": 243,
+          "answer": "def rescale_tile(tile, factor=0.375, clamp=(-2048, 2048)):\n    lo, hi = clamp\n    scaled = [min(max(int(v * factor), lo), hi) for v in tile]\n    checksum = sum(scaled) % 65521\n    return {\"tile\": scaled, \"checksum\": checksum, \"factor\": factor}"
+        },
+        "greedy_samples": [
+          {
+            "task_index": 0,
+            "task": "Fasse den obigen Text in genau drei Saetzen zusammen.",
+            "output": "Die Verwaltung des Gebäudes plant die Wartung der Lüftungsanlage. Mitarbeiterinnen und Mitarbeiter werden gebeten, die Hinweise am schwarzen Brett zu beachten. Der Empfang bleibt während der Umbauphase durchgehend besetzt.",
+            "eval_count": 47
+          },
+          {
+            "task_index": 1,
+            "task": "Schreibe eine Python-Funktion, die aus dem obigen Text alle genannten Nummern ex",
+            "output": "```python\nimport re\n\ndef extract_numbers(text: str) -> list[int]:\n    \"\"\"Extrahiert alle im Text vorkommenden Zahlen und gibt eine sortierte Liste zurück.\"\"\"\n    numbers = re.findall(r'\\b\\d+\\b', text)\n    return sorted(int(n) for n in numbers)\n```\n\nDer obige Text enthält allerdings **keine Zahlen** – er besteht ausschließlich aus dem wiederholten Satz zur Wartung der Lüftungsanlage. Die Funktion würde daher eine leere Liste `[]` zurückgeben.",
+            "eval_count": 115
+          }
+        ]
+      },
+      "needle": {
+        "trials": 5,
+        "successes": 5,
+        "success_rate": 1.0,
+        "per_depth": {
+          "0.1": {
+            "code": "003210",
+            "hit": true,
+            "answer": "003210"
+          },
+          "0.25": {
+            "code": "003225",
+            "hit": true,
+            "answer": "003225"
+          },
+          "0.5": {
+            "code": "003250",
+            "hit": true,
+            "answer": "003250"
+          },
+          "0.75": {
+            "code": "003275",
+            "hit": true,
+            "answer": "003275"
+          },
+          "0.9": {
+            "code": "003290",
+            "hit": true,
+            "answer": "003290"
+          }
+        }
+      }
+    },
+    {
+      "context_len": 131072,
+      "prompt_tokens_measured": 129563,
+      "prefill_ms": 38210.831,
+      "prefill_ms_runs": [
+        38052.218,
+        38369.444
+      ],
+      "prefill_n_runs": 2,
+      "prefill_tokens_per_sec": 3390.8,
+      "decode_ms": 652.813,
+      "decode_ms_runs": [
+        890.611,
+        415.015
+      ],
+      "decode_n_runs": 2,
+      "decode_tokens": 256,
+      "decode_tokens_per_sec": 88.93,
+      "buffers": {
+        "model_gpu_mib": 23290.7,
+        "model_cpu_mib": 10986.57,
+        "model_cpu_mib_sum": 11259.38,
+        "model_cpu_mib_n": 2,
+        "kv_mib": 1360.0,
+        "kv_mib_sum": 2020.0,
+        "kv_mib_n": 4,
+        "recurrent_state_mib": 71.49,
+        "compute_gpu_mib": 571.21,
+        "compute_gpu_mib_sum": 1731.67,
+        "compute_gpu_mib_n": 4,
+        "compute_host_mib": 54.01,
+        "compute_host_mib_sum": 215.95,
+        "compute_host_mib_n": 4,
+        "clip_mib": 857.6,
+        "total_gpu_mib": 27971.46,
+        "kv_context_scaling_mib": 1360.0,
+        "kv_type_verified": false,
+        "kv_type_measured": null
+      },
+      "ollama_ps": {
+        "size_bytes": 25442679519,
+        "size_vram_bytes": 25442679519,
+        "size_vram_mib": 24264.0
+      },
+      "vram_peak_mb": 31642.0,
+      "vram_baseline_mb": 5551.0,
+      "quality": {
+        "multi_needle": {
+          "facts": 5,
+          "hits": 5,
+          "hit_rate": 1.0,
+          "per_fact": {
+            "Serverraum Dresden": true,
+            "Notstromaggregat Leipzig": true,
+            "Kuehlkreislauf Muenchen": true,
+            "Ersatzteillager Hamburg": true,
+            "Rechenzentrum Berlin": true
+          },
+          "answer": "Rechenzentrum Berlin=0128003\nErsatzteillager Hamburg=0128010\nKuehlkreislauf Muenchen=0128017\nNotstromaggregat Leipzig=0128024\nServerraum Dresden=0128031"
+        },
+        "verbatim": {
+          "exact": true,
+          "similarity": 1.0,
+          "checksum_correct": true,
+          "factor_correct": true,
+          "clamp_correct": true,
+          "answer_len": 243,
+          "answer": "def rescale_tile(tile, factor=0.375, clamp=(-2048, 2048)):\n    lo, hi = clamp\n    scaled = [min(max(int(v * factor), lo), hi) for v in tile]\n    checksum = sum(scaled) % 65521\n    return {\"tile\": scaled, \"checksum\": checksum, \"factor\": factor}"
+        },
+        "greedy_samples": [
+          {
+            "task_index": 0,
+            "task": "Fasse den obigen Text in genau drei Saetzen zusammen.",
+            "output": "Die Verwaltung des Gebäudes plant die Wartung der Lüftungsanlage. Mitarbeiterinnen und Mitarbeiter werden gebeten, die Hinweise am schwarzen Brett zu beachten. Der Empfang bleibt während der Umbauphase durchgehend besetzt.",
+            "eval_count": 47
+          },
+          {
+            "task_index": 1,
+            "task": "Schreibe eine Python-Funktion, die aus dem obigen Text alle genannten Nummern ex",
+            "output": "```python\nimport re\n\ndef extract_numbers(text):\n    numbers = re.findall(r'\\b\\d+\\b', text)\n    return sorted(set(int(n) for n in numbers))\n```",
+            "eval_count": 42
+          }
+        ]
+      },
+      "needle": {
+        "trials": 5,
+        "successes": 5,
+        "success_rate": 1.0,
+        "per_depth": {
+          "0.1": {
+            "code": "012810",
+            "hit": true,
+            "answer": "012810"
+          },
+          "0.25": {
+            "code": "012825",
+            "hit": true,
+            "answer": "012825"
+          },
+          "0.5": {
+            "code": "012850",
+            "hit": true,
+            "answer": "012850"
+          },
+          "0.75": {
+            "code": "012875",
+            "hit": true,
+            "answer": "012875"
+          },
+          "0.9": {
+            "code": "012890",
+            "hit": true,
+            "answer": "012890"
+          }
+        }
+      }
+    }
+  ]
+}
