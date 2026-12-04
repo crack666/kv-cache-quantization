@@ -211,6 +211,23 @@ stehen die lm-eval-Kennzahlen im JSON, dazu unter `per_item` die Einzelwerte je
 z. B. `"exact_match,flexible-extract"` wie in den lm-eval-Ergebnissen). Daraus lassen sich gepaarte Vergleiche zwischen zwei Läufen rechnen
 (z. B. Bootstrap über dieselben Items), statt nur Mittelwerte nebeneinanderzustellen.
 
+Das macht `compare_evals.py`: Es stellt die Aufgaben mehrerer JSONs nebeneinander
+(gepoolt über Teilaufgaben, also nach Fragenzahl gewichtet) und vergleicht jeden
+Lauf gepaart mit dem ersten. Gezählt werden die gekippten Fragen (nur A richtig,
+nur B richtig) mit exaktem McNemar-Test, dazu ein 95-%-Bootstrap-Intervall der
+Differenz. Die meisten Fragen gehen in beiden Läufen gleich aus; zwei Mittelwerte
+mit Standardfehler würden einen echten Unterschied deshalb leicht im Rauschen
+verstecken.
+
+```bash
+python compare_evals.py raw/qwen3_8_*_nacht-q38-q8_*.json raw/qwen4_*_nacht-q4-q8_*.json \
+    --markdown vergleich.md
+```
+
+JSONs von vor dem 04.12.2026 abends tragen in `per_item` nur `"<metrik>"`; bei
+Aufgaben mit zwei Filtern sind die Werte dort vermischt, das Werkzeug zeigt sie
+als „vermischt“ und paart sie nicht.
+
 ```bash
 export LM_EVAL_CMD="wsl.exe -d Ubuntu -- /home/<user>/.venvs/kvq/bin/lm_eval"
 python bench_ollama.py --model qwen3.8:27b --kv-cache-type q8_0 \
