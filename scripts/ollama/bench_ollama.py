@@ -673,9 +673,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     g = p.add_argument_group("Standard-Benchmarks (eval_probe.py, Block 'evals' im JSON)")
     g.add_argument("--evals", nargs="*", default=[],
-                   help="lm-eval-Aufgaben, z.B. ifeval gpqa_diamond_cot_zeroshot leaderboard_mmlu_pro "
-                        "global_mmlu_full_de. Leer = aus")
-    g.add_argument("--eval-limit", type=int, default=0, help="Items je Aufgabe (0 = alle)")
+                   help="lm-eval-Aufgaben mit Textantwort (generate_until), z.B. ifeval "
+                        "mmlu_pro:40 mmlu_de_llama:10 mgsm_native_cot_de; ':N' begrenzt nur diese "
+                        "Aufgabe (bei Gruppen je Teilaufgabe). Multiple-Choice-Aufgaben brauchen "
+                        "Log-Wahrscheinlichkeiten, die der Chat-Endpunkt nicht liefert. Leer = aus")
+    g.add_argument("--eval-limit", type=int, default=0,
+                   help="Items je Aufgabe ohne eigenes ':N' (0 = alle)")
     g.add_argument("--eval-think", default="off",
                    help="off (reasoning_effort=none), on (Modell-Default) oder ein reasoning_effort")
     g.add_argument("--eval-max-tokens", type=int, default=4096,

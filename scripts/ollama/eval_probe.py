@@ -105,7 +105,10 @@ def run_evals(
         "tasks": {},
     }
     try:
-        for task in tasks:
+        for spec in tasks:
+            # "aufgabe:N" setzt die Grenze nur fuer diese Aufgabe (bei Gruppen je Teilaufgabe).
+            task, _, own_limit = spec.partition(":")
+            task_limit = int(own_limit) if own_limit else limit
             out_dir = os.path.join(work_dir, task)
             os.makedirs(out_dir, exist_ok=True)
             args = cmd + [
@@ -120,8 +123,8 @@ def run_evals(
                 "--log_samples",
                 "--output_path", _wsl_path(out_dir) if via_wsl else out_dir,
             ]
-            if limit:
-                args += ["--limit", str(limit)]
+            if task_limit:
+                args += ["--limit", str(task_limit)]
             print(f"     lm-eval {task} ...", flush=True)
             t0 = time.time()
             log_path = os.path.join(out_dir, "lm_eval.log")
@@ -138,6 +141,7 @@ def run_evals(
                 continue
             data = json.load(open(res_files[-1], encoding="utf-8"))
             entry = {
+                "limit": task_limit,
                 "runtime_s": secs,
                 "lm_eval_version": data.get("lm_eval_version") or data.get("git_hash"),
                 "results": {t: {k: v for k, v in r.items() if isinstance(v, (int, float))}
