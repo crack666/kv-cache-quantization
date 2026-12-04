@@ -186,16 +186,26 @@ def run_kld(
         # "q8_0" setzt K und V; "q8_0/f16" setzt K und V getrennt (K/V). Ollama kennt nur
         # beide zusammen, fuer die Frage der Arbeit (sind die Keys der empfindliche Teil?)
         # braucht es die Trennung.
-        # Zusatz ":nofa" schaltet Flash Attention ab (nur mit f16-V moeglich). Damit laesst
-        # sich trennen, ob eine Abweichung vom KV-Typ kommt oder vom Kernel, den llama.cpp
-        # je Typ waehlt.
-        spec, _, flag = kv.partition(":")
+        # Zusaetze, kombinierbar ("f16:nofa:ub256"), gelten nur fuer diesen Lauf, nie fuer
+        # die Referenz. Damit laesst sich trennen, ob eine Abweichung vom KV-Typ kommt oder
+        # vom Rechenweg:
+        #   ":nofa"  Flash Attention aus (nur mit f16-V moeglich): anderer Attention-Kernel.
+        #   ":ubN"   Micro-Batch N statt 512: andere Kachelung aller Matmuls, die Attention
+        #            und der KV-Cache bleiben gleich. Zeigt ein Modell auch hier KLD, ist es
+        #            ein Rechenweg-Effekt (z. B. MoE-Routing), kein KV-Effekt.
+        spec, *mods = kv.split(":")
         k_type, _, v_type = spec.partition("/")
         v_type = v_type or k_type
-        fa = "off" if flag == "nofa" else "on"
+        fa = "off" if "nofa" in mods else "on"
+        mod_args: List[str] = []
+        for mod in mods:
+            if re.fullmatch(r"ub\d+", mod):
+                mod_args += ["-ub", mod[2:]]
+            elif mod != "nofa":
+                raise ValueError(f"Unbekannter Zusatz ':{mod}' in KV-Typ '{kv}'")
         llama_args = ["-f", f"{eval_dir}/{text_file}", "-c", str(ctx), "--chunks", str(chunks),
                       "-ngl", "999", "-fa", fa, "-ctk", k_type, "-ctv", v_type, "--seed", str(seed)]
-        llama_args += extra_args + more
+        llama_args += extra_args + mod_args + more
         script = _shell_script(blobs_run, llama_args, binary, gguf_py, python, link_dir)
         stdin = None
         if wsl_binary:
