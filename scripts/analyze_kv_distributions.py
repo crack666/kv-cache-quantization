@@ -99,16 +99,34 @@ def capture_kv_from_cache(model, input_ids, device):
     """Alternative capture: run forward pass with DynamicCache and extract K/V directly."""
     from transformers import DynamicCache
 
-    cache = DynamicCache()
+    # Hybrid-Modelle brauchen den Cache aus der Konfiguration (je Layer-Typ eine eigene
+    # Cache-Schicht), sonst fehlen die Rekurrenzzustaende der DeltaNet-Layer. Fuer die
+    # Modelle der Arbeit bleibt es beim leeren DynamicCache(): mit Konfiguration haette
+    # Gemma-4 in den Sliding-Window-Layern nur noch das Fenster behalten.
+    text_cfg = model.config.get_text_config()
+    hybrid = "linear_attention" in (getattr(text_cfg, "layer_types", None) or [])
+    cache = DynamicCache(config=model.config) if hybrid else DynamicCache()
     with torch.no_grad():
         model(input_ids, past_key_values=cache, use_cache=True)
 
     kv_data = {}
     for layer_idx, layer in enumerate(cache.layers):
-        kv_data[layer_idx] = {
-            "key": layer.keys.detach().cpu().float(),
+        keys = getattr(layer, "keys", None)
+        # Hybrid-Modelle (Qwen3.5/3.8, Qwen4): Gated-DeltaNet-Layer fuehren keinen
+        # KV-Cache, sondern Faltungs- und Rekurrenzzustaende. Sie fallen hier heraus;
+        # der Layer-Index bleibt der absolute, damit die Position im Netz erhalten ist.
+        if not torch.is_tensor(keys) or keys.dim() != 4 or keys.numel() == 0:
+            continue
+        entry = {
+            "key": keys.detach().cpu().float(),
             "value": layer.values.detach().cpu().float(),
         }
+        # Qwen4-Sparse-Attention: der Indexer legt gepoolte Keys (je 4 Tokens) ab,
+        # Form [batch, gruppen, head_dim]. Eigene Kennzahl, nicht Teil des KV-Mittels.
+        idx_keys = getattr(layer, "compressed_states", {}).get("indexer")
+        if torch.is_tensor(idx_keys) and idx_keys.dim() == 3:
+            entry["indexer_key"] = idx_keys.detach().cpu().float().unsqueeze(1)
+        kv_data[layer_idx] = entry
 
     del cache
     return kv_data
@@ -242,13 +260,17 @@ def analyze_layer(layer_idx: int, kv: dict, histogram_bins: int = 0,
         k_stats["tail"] = tail_survival(kv["key"])
         v_stats["tail"] = tail_survival(kv["value"])
 
-    return {
+    out = {
         "layer": layer_idx,
         "key": k_stats,
         "value": v_stats,
         "key_shape": list(kv["key"].shape),
         "value_shape": list(kv["value"].shape),
     }
+    if "indexer_key" in kv:
+        out["indexer_key"] = compute_tensor_stats(kv["indexer_key"])
+        out["indexer_key_shape"] = list(kv["indexer_key"].shape)
+    return out
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -276,6 +298,14 @@ def build_parser():
                    help="Ueberschreitungsanteile P(|z| > t) fuer t = 0..25 je Layer ablegen")
     p.add_argument("--per-head", action="store_true",
                    help="Kennzahlen zusaetzlich je KV-Head ablegen")
+    p.add_argument("--dtype", default="float16", choices=("float16", "bfloat16"),
+                   help="Rechen-Datentyp. Default float16 wie in der Arbeit; Modelle, die nur "
+                        "als BF16/FP8 veroeffentlicht sind, mit bfloat16 (wird im JSON vermerkt)")
+    p.add_argument("--max-memory-gpu", type=int, default=0,
+                   help="GiB fuer die GPU bei --device auto; der Rest geht in den RAM. "
+                        "Fuer Modelle, die nicht in den VRAM passen (Qwen4-35B-A3B-FP8)")
+    p.add_argument("--attn-impl", default="sdpa",
+                   help="attn_implementation fuer from_pretrained. Default sdpa wie in der Arbeit")
     return p
 
 
@@ -302,10 +332,13 @@ def main():
 
     tokenizer = AutoTokenizer.from_pretrained(args.model)
     model_kwargs = dict(
-        dtype=torch.float16,
+        dtype=getattr(torch, args.dtype),
         device_map=args.device,
-        attn_implementation="sdpa",
+        attn_implementation=args.attn_impl,
     )
+    if args.device == "auto" and args.max_memory_gpu:
+        model_kwargs["max_memory"] = {0: f"{args.max_memory_gpu}GiB", "cpu": "60GiB"}
+    input_device = "cuda" if args.device == "auto" else args.device
     if is_multimodal:
         from transformers import AutoModelForImageTextToText
         model = AutoModelForImageTextToText.from_pretrained(args.model, **model_kwargs)
@@ -320,14 +353,17 @@ def main():
     ds = load_dataset("wikitext", "wikitext-2-raw-v1", split=args.split)
     text = "\n\n".join([t for t in ds["text"] if t.strip()])
     tokens = tokenizer(text, return_tensors="pt", truncation=True, max_length=args.max_tokens)
-    input_ids = tokens["input_ids"].to(args.device)
+    input_ids = tokens["input_ids"].to(input_device)
     actual_len = input_ids.shape[-1]
     print(f"  Input tokens: {actual_len}")
 
     # Capture KV tensors via DynamicCache (most reliable method)
     print("\nRunning forward pass to capture KV tensors...")
-    kv_data = capture_kv_from_cache(model, input_ids, args.device)
-    print(f"  Captured {len(kv_data)} layers")
+    kv_data = capture_kv_from_cache(model, input_ids, input_device)
+    text_cfg = getattr(auto_config, "text_config", auto_config)
+    layer_types = list(getattr(text_cfg, "layer_types", None) or [])
+    print(f"  Captured {len(kv_data)} layers"
+          + (f" (von {len(layer_types)}; nur Layer mit KV-Cache)" if layer_types else ""))
 
     # Analyze each layer
     print("\nAnalyzing distributions...")
@@ -371,6 +407,10 @@ def main():
         "layers_with_heavy_tails": sum(1 for k in k_kurtosis_all if k > 3) + sum(1 for v in v_kurtosis_all if v > 3),
         "total_layers": len(layer_stats),
     }
+    idx_kurtosis_all = [s["indexer_key"]["kurtosis"] for s in layer_stats if "indexer_key" in s]
+    if idx_kurtosis_all:
+        summary["indexer_key_kurtosis_mean"] = round(np.mean(idx_kurtosis_all), 4)
+        summary["indexer_key_kurtosis_max"] = round(np.max(idx_kurtosis_all), 4)
 
     elapsed = time.time() - t0
 
@@ -398,6 +438,11 @@ def main():
             "per_head": args.per_head,
             "tail": args.tail,
             "histogram_bins": args.histogram_bins,
+            "dtype": args.dtype,
+            "device": args.device,
+            "attn_implementation": args.attn_impl,
+            "num_hidden_layers": len(layer_types) or len(layer_stats),
+            "kv_layers": [s["layer"] for s in layer_stats],
         },
         "summary": summary,
         "layers": layer_stats,
