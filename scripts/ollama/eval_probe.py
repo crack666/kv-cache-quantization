@@ -46,6 +46,19 @@ def _wsl_path(path: str) -> str:
     return p
 
 
+def _lang(path: str) -> str:
+    """Pfad, den Windows auch ueber 260 Zeichen oeffnet (Praefix \\\\?\\, absolut).
+
+    Die Samples von bbh liegen tief: <output-dir>/evals/<experiment_id>/<aufgabe>/<modell>/
+    samples_<teilaufgabe>_<zeit>.jsonl. Relativ aus scripts/ollama kam das am 04.12.2026
+    auf gut 270 Zeichen, das Einlesen brach ab und nahm alle Aufgaben des Laufs mit.
+    """
+    if os.name != "nt":
+        return path
+    p = os.path.abspath(path)
+    return p if p.startswith("\\\\?\\") else "\\\\?\\" + p
+
+
 def _api_delete(host: str, model: str) -> None:
     req = urllib.request.Request(f"{host}/api/delete", data=json.dumps({"model": model}).encode(),
                                  headers={"Content-Type": "application/json"}, method="DELETE")
@@ -64,7 +77,7 @@ def _per_item(samples_file: str) -> Dict[str, list]:
     04.12.2026 so, global_mmlu_de_gen hatte 10 Eintraege fuer 5 Fragen).
     """
     out: Dict[str, list] = {}
-    with open(samples_file, encoding="utf-8") as fh:
+    with open(_lang(samples_file), encoding="utf-8") as fh:
         for line in fh:
             s = json.loads(line)
             flt = s.get("filter") or "none"
@@ -75,6 +88,86 @@ def _per_item(samples_file: str) -> Dict[str, list]:
                 if isinstance(v, (int, float)):
                     out.setdefault(f"{k},{flt}", []).append([s.get("doc_id"), v])
     return out
+
+
+def _collect(out_dir: str, work_dir: str, task_limit: Optional[int], secs: float) -> Optional[dict]:
+    """Ergebnis einer Aufgabe aus den Dateien von lm-eval; None ohne Ergebnisdatei.
+
+    Samples nur mit dem Zeitstempel der juengsten Ergebnisdatei: Ein wiederholter Lauf
+    im selben Ordner wuerde sonst alte und neue Einzelwerte mischen.
+    """
+    res_files = sorted(glob.glob(os.path.join(out_dir, "**", "results_*.json"), recursive=True),
+                       key=os.path.getmtime)
+    if not res_files:
+        return None
+    with open(_lang(res_files[-1]), encoding="utf-8") as fh:
+        data = json.load(fh)
+    stamp = os.path.basename(res_files[-1])[len("results_"):-len(".json")]
+    entry = {
+        "limit": task_limit,
+        "runtime_s": secs,
+        "lm_eval_version": data.get("lm_eval_version") or data.get("git_hash"),
+        "results": {t: {k: v for k, v in r.items() if isinstance(v, (int, float))}
+                    for t, r in data.get("results", {}).items()},
+        "n_samples": data.get("n-samples", {}),
+        "versions": data.get("versions", {}),
+        "results_file": os.path.relpath(res_files[-1], work_dir),
+        "per_item": {},
+    }
+    for sf in glob.glob(os.path.join(os.path.dirname(res_files[-1]), f"samples_*_{stamp}.jsonl")):
+        sub = os.path.basename(sf)[len("samples_"):-len(f"_{stamp}.jsonl")]
+        entry["per_item"][sub] = _per_item(sf)
+    return entry
+
+
+def recollect(work_dir: str) -> dict:
+    """Ergebnisblock aus einem vorhandenen Arbeitsordner neu einlesen, ohne lm-eval.
+
+    Fuer Laeufe, deren Einlesen scheiterte (04.12.2026: Pfad ueber 260 Zeichen). Die
+    Einstellungen stammen aus der config, die lm-eval je Aufgabe mitschreibt. Als
+    Laufzeit gilt total_evaluation_time_seconds von lm-eval: ohne den Start von lm-eval,
+    also wenige Sekunden kuerzer als die Wanduhr, die run_evals misst.
+    """
+    found = []
+    for task in os.listdir(work_dir):
+        out_dir = os.path.join(work_dir, task)
+        res = sorted(glob.glob(os.path.join(out_dir, "**", "results_*.json"), recursive=True),
+                     key=os.path.getmtime)
+        if res:
+            found.append((os.path.getmtime(res[-1]), task, out_dir, res[-1]))
+    if not found:
+        raise SystemExit(f"{work_dir}: keine Ergebnisdateien von lm-eval")
+    found.sort()  # Reihenfolge des Laufs
+    result: dict = {"harness": "lm-evaluation-harness", "tasks": {}}
+    for _, task, out_dir, res_file in found:
+        with open(_lang(res_file), encoding="utf-8") as fh:
+            data = json.load(fh)
+        cfg = data.get("config", {})
+        limit = int(cfg["limit"]) if cfg.get("limit") else None
+        secs = round(float(data.get("total_evaluation_time_seconds") or 0), 1)
+        result["tasks"][task] = _collect(out_dir, work_dir, limit, secs)
+        if "eval_model" in result:
+            continue
+        margs = cfg.get("model_args") or {}
+        if isinstance(margs, str):
+            margs = dict(kv.split("=", 1) for kv in margs.split(",") if "=" in kv)
+        gen = cfg.get("gen_kwargs") or {}
+        effort = gen.get("reasoning_effort")
+        eval_model = margs.get("model", "")
+        result.update({
+            "endpoint": margs.get("base_url"),
+            "eval_model": eval_model,
+            "num_ctx": int(eval_model.rsplit("-evalctx", 1)[1]) if "-evalctx" in eval_model else None,
+            "think": "off" if effort == "none" else (effort or "on"),
+            "max_gen_toks": gen.get("max_gen_toks"),
+            "limit": None,
+            "seed": cfg.get("random_seed"),
+        })
+    suite = [t for t in result["tasks"] if os.path.isdir(os.path.join(SUITE_TASKS, t))]
+    result["include_path"] = os.path.basename(SUITE_TASKS) if suite else None
+    order = ["harness", "endpoint", "eval_model", "num_ctx", "think", "max_gen_toks", "limit",
+             "seed", "include_path", "tasks"]
+    return {k: result.get(k) for k in order}
 
 
 def run_evals(
@@ -149,29 +242,21 @@ def run_evals(
             with open(log_path, "w", encoding="utf-8") as log:
                 proc = subprocess.run(args, stdout=log, stderr=subprocess.STDOUT)
             secs = round(time.time() - t0, 1)
-            res_files = sorted(glob.glob(os.path.join(out_dir, "**", "results_*.json"), recursive=True),
-                               key=os.path.getmtime)
-            if proc.returncode != 0 or not res_files:
+            entry = None
+            if proc.returncode == 0:
+                try:
+                    entry = _collect(out_dir, work_dir, task_limit, secs)
+                except Exception as exc:  # trifft nur diese Aufgabe, nicht den ganzen Lauf
+                    result["tasks"][task] = {"error": f"Einlesen: {type(exc).__name__}: {exc}"[:600],
+                                             "runtime_s": secs}
+                    print(f"     -> FEHLER {task} beim Einlesen: {exc}", flush=True)
+                    continue
+            if entry is None:
                 with open(log_path, encoding="utf-8", errors="replace") as fh:
                     tail = fh.read()[-600:]
                 result["tasks"][task] = {"error": f"Exit {proc.returncode}: {tail}", "runtime_s": secs}
                 print(f"     -> FEHLER {task} (Exit {proc.returncode}), Log: {log_path}", flush=True)
                 continue
-            data = json.load(open(res_files[-1], encoding="utf-8"))
-            entry = {
-                "limit": task_limit,
-                "runtime_s": secs,
-                "lm_eval_version": data.get("lm_eval_version") or data.get("git_hash"),
-                "results": {t: {k: v for k, v in r.items() if isinstance(v, (int, float))}
-                            for t, r in data.get("results", {}).items()},
-                "n_samples": data.get("n-samples", {}),
-                "versions": data.get("versions", {}),
-                "results_file": os.path.relpath(res_files[-1], work_dir),
-                "per_item": {},
-            }
-            for sf in glob.glob(os.path.join(os.path.dirname(res_files[-1]), "samples_*.jsonl")):
-                sub = os.path.basename(sf)[len("samples_"):].rsplit("_", 1)[0]
-                entry["per_item"][sub] = _per_item(sf)
             result["tasks"][task] = entry
             main = entry["results"].get(task, {})
             shown = {k: round(v, 4) for k, v in main.items() if "stderr" not in k}
@@ -183,3 +268,41 @@ def run_evals(
             pass
         _api_delete(host, eval_model)
     return result
+
+
+def main() -> int:
+    """Block 'evals' eines Harness-JSONs aus seinem Arbeitsordner neu einlesen (ohne GPU).
+
+        python eval_probe.py ERGEBNIS.json --grund "Einlesen brach ab: Pfad ueber 260 Zeichen"
+
+    Der alte Block bleibt unter evals.nachgelesen.vorher stehen.
+    """
+    import argparse
+    import sys
+    from datetime import datetime
+
+    ap = argparse.ArgumentParser(description=main.__doc__.splitlines()[0])
+    ap.add_argument("result_json")
+    ap.add_argument("--work-dir", help="Standard: <ordner des JSON>/evals/<experiment_id>")
+    ap.add_argument("--grund", required=True, help="warum nachgelesen wird; landet im JSON")
+    args = ap.parse_args()
+    with open(args.result_json, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    work = args.work_dir or os.path.join(os.path.dirname(os.path.abspath(args.result_json)),
+                                         "evals", doc["experiment_id"])
+    evals = recollect(work)
+    evals["nachgelesen"] = {"am": datetime.now().isoformat(timespec="seconds"), "grund": args.grund,
+                            "werkzeug": "eval_probe.py (recollect)", "vorher": doc.get("evals")}
+    doc["evals"] = evals
+    with open(args.result_json, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh, indent=2, ensure_ascii=False)
+    for task, entry in evals["tasks"].items():
+        main_res = entry["results"].get(task, {})
+        shown = {k: round(v, 4) for k, v in main_res.items() if "stderr" not in k}
+        n = sum(len(v) for m in entry["per_item"].values() for v in m.values())
+        print(f"{task}: {shown} | {len(entry['per_item'])} Teilaufgaben, {n} Einzelwerte", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

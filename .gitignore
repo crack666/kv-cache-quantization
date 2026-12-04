@@ -47,6 +47,15 @@ results/*.csv
 !results/master_results.csv  # Master-CSV behalten
 *.log
 *.out
+# Rohdateien von lm-eval (Samples je Aufgabe, ~13 MB je Lauf); Kennzahlen und
+# Einzelwerte stehen im Ergebnis-JSON, nachlesen per eval_probe.py
+results/*/raw/evals/
+
+# Backups und Umgebungsdateien (.env allein greift nicht bei .env.bak-<datum>)
+*.bak*
+.env
+.env.*
+!.env.example
 
 # HuggingFace Cache (optional, falls zu groß)
 # .cache/

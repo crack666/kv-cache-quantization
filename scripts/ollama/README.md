@@ -228,6 +228,25 @@ JSONs von vor dem 04.12.2026 abends tragen in `per_item` nur `"<metrik>"`; bei
 Aufgaben mit zwei Filtern sind die Werte dort vermischt, das Werkzeug zeigt sie
 als „vermischt“ und paart sie nicht.
 
+Die Rohdateien von lm-eval (Ergebnisse und Samples je Aufgabe) liegen unter
+`<output-dir>/evals/<experiment_id>/` und bleiben lokal (gitignored, etwa 13 MB je
+Lauf). Scheitert das Einlesen am Ende eines Laufs, steht im JSON nur der Fehler; der
+Block lässt sich ohne neuen Lauf und ohne GPU aus diesen Dateien nachlesen:
+
+```bash
+python eval_probe.py raw/<experiment_id>.json --grund "<warum>"
+```
+
+Der alte Block bleibt unter `evals.nachgelesen.vorher` stehen, die Laufzeit stammt
+dann aus `total_evaluation_time_seconds` von lm-eval. Bis 04.12.2026 brach ein
+Lesefehler den ganzen Block ab: Die Samples von bbh lagen über 260 Zeichen tief, was
+Windows ohne `\\?\`-Präfix nicht öffnet. Seitdem liest das Werkzeug lange Pfade, und
+ein Fehler trifft nur seine Aufgabe.
+
+Bei `mgsm_native_cot_de` und `bbh_cot_zeroshot` stand `strict-match` bei 0 (gemessen
+04.12.2026 an Qwen4, ohne Denken). Der strenge Filter erwartet eine feste Antwortformel,
+die das Chat-Modell ohne Beispiele nicht schreibt. Auswertbar ist dort `flexible-extract`.
+
 ```bash
 export LM_EVAL_CMD="wsl.exe -d Ubuntu -- /home/<user>/.venvs/kvq/bin/lm_eval"
 python bench_ollama.py --model qwen3.8:27b --kv-cache-type q8_0 \
