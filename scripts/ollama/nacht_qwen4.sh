@@ -10,6 +10,10 @@
 # GPU-Tor: vor jedem Schritt pruefen; ein Waechter fragt im Lauf jede Minute. Schliesst
 # das Tor (Spiel im Vordergrund, fremde Reservierung), wird der Schritt abgebrochen, die
 # Bench-Instanz gestoppt (gibt den VRAM frei) und der Schritt nach Oeffnen wiederholt.
+# Der Waechter fragt mit -GpuQuelle keine: Die Auslastung im Lauf ist die eigene, und das
+# Tor kann sie nicht von fremder unterscheiden (gpu-tor.ps1, "pruefen gehoert VOR den
+# Start"). Bis 04.12.2026 fragte er mit Auslastung; der erste Lauf brach so jeden Warmup
+# nach etwa 70 s ab und startete ihn neu, 67-mal in 81 Minuten ohne ein Ergebnis.
 # Produktions-Ollama ist waehrend des Laufs aus und kommt am Ende zurueck.
 #
 # Start ohne Fenster (endet nicht mit der Sitzung), siehe README.
@@ -30,8 +34,11 @@ EVALS=(ifeval mmlu_pro:40 global_mmlu_de_gen:285 mgsm_native_cot_de bbh_cot_zero
 TAG=$([ "$(date +%-H)" -ge 12 ] && echo tomorrow || echo today)
 FRIST=$(date -d "$TAG ${ENDE_UHR:0:2}:${ENDE_UHR:2:2}" +%s)
 
-log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
+# Direkt in die Datei: Unter conhost --headless scheitert tee an der Konsole und schreibt
+# dann auch die Datei nicht (gemessen 04.12.2026, die Zeilen fehlten im ersten Lauf).
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 tor_offen() { "${TOR[@]}" pruefen -Von "$VON" >/dev/null 2>&1; }
+tor_offen_im_lauf() { "${TOR[@]}" pruefen -Von "$VON" -GpuQuelle keine >/dev/null 2>&1; }
 spaet() { [ "$(date +%s)" -ge "$FRIST" ]; }
 
 warte_tor() {
@@ -66,8 +73,8 @@ schritt() {
         local pid=$! abgebrochen=0
         while kill -0 "$pid" 2>/dev/null; do
             sleep 60
-            if ! tor_offen; then
-                log "Tor im Lauf zu, breche $name ab"
+            if ! tor_offen_im_lauf; then
+                log "Tor im Lauf zu ($("${TOR[@]}" pruefen -Von "$VON" -GpuQuelle keine 2>&1 | tail -1)), breche $name ab"
                 # MSYS_NO_PATHCONV=1 ist gesetzt, also einfache Schraegstriche
                 taskkill /PID "$(cat /proc/$pid/winpid 2>/dev/null)" /T /F >/dev/null 2>&1
                 kill "$pid" 2>/dev/null
