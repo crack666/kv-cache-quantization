@@ -16,6 +16,7 @@ Usage:
 import argparse
 import gc
 import json
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -306,7 +307,36 @@ def build_parser():
                         "Fuer Modelle, die nicht in den VRAM passen (Qwen4-35B-A3B-FP8)")
     p.add_argument("--attn-impl", default="sdpa",
                    help="attn_implementation fuer from_pretrained. Default sdpa wie in der Arbeit")
+    p.add_argument("--offload-modules", default="",
+                   help="Regex: passende Module in den RAM, alles andere fest auf GPU 0 (statt "
+                        "--device auto). Fuer MoE-Modelle '\\.mlp\\.experts$'. Noetig fuer "
+                        "Qwen4: dessen Gated DeltaNet liest conv1d.weight direkt, an accelerate "
+                        "vorbei; schichtweises Auslagern endet dort mit Meta-Tensoren")
     return p
+
+
+def offload_device_map(model_cls, config, pattern: str) -> dict:
+    """device_map: Module, deren Name auf ``pattern`` passt, in den RAM, der Rest auf GPU 0.
+
+    Die Namen kommen aus einem leeren Modell (keine Gewichte geladen). Ausgelagerte Module
+    werden von accelerate je Forward als Ganzes auf die GPU kopiert; das funktioniert nur
+    fuer Module, die ueber ihren eigenen Forward aufgerufen werden (MoE-Experten ja,
+    DeltaNet-conv1d nein).
+    """
+    from accelerate import init_empty_weights
+    rx = re.compile(pattern)
+    with init_empty_weights():
+        empty = model_cls.from_config(config)
+    cpu = [n for n, _ in empty.named_modules() if n and rx.search(n)]
+    if not cpu:
+        raise SystemExit(f"--offload-modules '{pattern}' passt auf kein Modul")
+    dmap = {n: "cpu" for n in cpu}
+    for name, _ in list(empty.named_parameters()) + list(empty.named_buffers()):
+        if any(name.startswith(c + ".") for c in cpu):
+            continue
+        dmap.setdefault(name.rsplit(".", 1)[0] if "." in name else name, 0)
+    print(f"  Offload: {len(cpu)} Module in den RAM ({pattern}), {len(dmap) - len(cpu)} auf GPU 0")
+    return dmap
 
 
 def main():
@@ -338,13 +368,17 @@ def main():
     )
     if args.device == "auto" and args.max_memory_gpu:
         model_kwargs["max_memory"] = {0: f"{args.max_memory_gpu}GiB", "cpu": "60GiB"}
-    input_device = "cuda" if args.device == "auto" else args.device
+    input_device = "cuda" if args.device in ("auto",) or args.offload_modules else args.device
     if is_multimodal:
         from transformers import AutoModelForImageTextToText
-        model = AutoModelForImageTextToText.from_pretrained(args.model, **model_kwargs)
-        print(f"  Multimodal model ({auto_config.model_type}) — loaded via AutoModelForImageTextToText")
+        model_cls = AutoModelForImageTextToText
     else:
-        model = AutoModelForCausalLM.from_pretrained(args.model, **model_kwargs)
+        model_cls = AutoModelForCausalLM
+    if args.offload_modules:
+        model_kwargs["device_map"] = offload_device_map(model_cls, auto_config, args.offload_modules)
+    model = model_cls.from_pretrained(args.model, **model_kwargs)
+    if is_multimodal:
+        print(f"  Multimodal model ({auto_config.model_type}) — loaded via AutoModelForImageTextToText")
     model.eval()
     print(f"  Loaded: {args.model} ({sum(p.numel() for p in model.parameters()) / 1e9:.2f}B params)")
 
@@ -440,6 +474,7 @@ def main():
             "histogram_bins": args.histogram_bins,
             "dtype": args.dtype,
             "device": args.device,
+            "offload_modules": args.offload_modules or None,
             "attn_implementation": args.attn_impl,
             "num_hidden_layers": len(layer_types) or len(layer_stats),
             "kv_layers": [s["layer"] for s in layer_stats],
