@@ -100,6 +100,29 @@ docker start ollama-container # Produktion zurück
 
 `./run_matrix.sh --dry-run` zeigt vorher, was liefe.
 
+### Lange Läufe ohne Fenster (`nacht_qwen4.sh`)
+
+Ein Lauf über Stunden darf nicht an der Sitzung hängen, die ihn startet, und kein
+Konsolenfenster öffnen (es nimmt einem Spiel den Fokus). Start per WMI mit
+`conhost --headless`, in PowerShell:
+
+```powershell
+$bash = 'C:\Program Files\Git\bin\bash.exe'
+$cmd = "C:\Windows\System32\conhost.exe --headless `"$bash`" -l /d/ai/kv-cache-quantization/scripts/ollama/nacht_qwen4.sh"
+$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
+Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; ProcessStartupInformation = $si }
+```
+
+Beenden mit `taskkill /PID <conhost-PID> /T /F`, danach `docker stop ollama-bench` und
+`docker start ollama-container`. Das Log schreibt das Skript selbst nach
+`results/qwen4_probe/raw/nacht_<Startzeit>.log`; `tee` geht unter `conhost --headless`
+nicht (schreibt still nichts).
+
+Das GPU-Tor fragt das Skript vor jedem Schritt mit Auslastung, im Lauf jede Minute ohne
+(`-GpuQuelle keine`): Spiel im Vordergrund, fremde Reservierung oder ComfyUI-Aufträge
+brechen den Schritt ab, die eigene Last nicht. Ein abgebrochener Schritt beginnt nach
+dem Öffnen von vorn.
+
 ## Messprotokoll
 
 Pro Zelle (Gewichts-Quant × KV-Typ × Kontextlänge):
