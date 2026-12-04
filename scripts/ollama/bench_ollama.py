@@ -31,7 +31,7 @@ Beispiel:
 Zusatzbloecke (Schema 2.1, je optional, landen im selben JSON):
     --kld-types q8_0 q4_0 --kld-work-dir <ordner mit wiki.test.raw>
         KV-Empfindlichkeit: PPL, KL-Divergenz, Top-1 gegen f16-KV (kld_probe.py)
-    --evals ifeval gpqa_diamond_cot_zeroshot --eval-limit 200 --eval-think off
+    --evals ifeval mmlu_pro:40 global_mmlu_de_gen:285 --eval-think off
         Standard-Benchmarks per lm-evaluation-harness inkl. Einzelwerten je Item
         (eval_probe.py; lm_eval-Aufruf ueber --lm-eval-cmd oder LM_EVAL_CMD)
     Ohne --contexts laufen nur die Zusatzbloecke.
@@ -651,7 +651,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--kld-types", nargs="*", default=[],
                    help="KV-Typen gegen die f16-Referenz, z.B. f16 q8_0 q4_0. 'f16' ist die "
                         "Kontrolle (zweiter f16-Lauf = Rauschboden); 'K/V' setzt beide getrennt, "
-                        "z.B. q8_0/f16 (nur Keys quantisiert). Leer = aus")
+                        "z.B. q8_0/f16 (nur Keys quantisiert); Zusaetze :nofa (FA aus), :ubN "
+                        "(Micro-Batch N) trennen KV- von Rechenweg-Effekten. Leer = aus")
     g.add_argument("--kld-ctx", type=int, default=4096,
                    help="Kontext je Chunk (4096 wie die Kurtosis-Stichprobe der Arbeit)")
     g.add_argument("--kld-chunks", type=int, default=16,
@@ -674,7 +675,7 @@ def build_parser() -> argparse.ArgumentParser:
     g = p.add_argument_group("Standard-Benchmarks (eval_probe.py, Block 'evals' im JSON)")
     g.add_argument("--evals", nargs="*", default=[],
                    help="lm-eval-Aufgaben mit Textantwort (generate_until), z.B. ifeval "
-                        "mmlu_pro:40 mmlu_de_llama:10 mgsm_native_cot_de; ':N' begrenzt nur diese "
+                        "mmlu_pro:40 global_mmlu_de_gen:285 mgsm_native_cot_de; ':N' begrenzt nur diese "
                         "Aufgabe (bei Gruppen je Teilaufgabe). Multiple-Choice-Aufgaben brauchen "
                         "Log-Wahrscheinlichkeiten, die der Chat-Endpunkt nicht liefert. Leer = aus")
     g.add_argument("--eval-limit", type=int, default=0,
@@ -689,6 +690,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Ablage der lm-eval-Ausgaben; Vorgabe <output-dir>/evals/<experiment_id>")
     g.add_argument("--lm-eval-cmd", default=os.environ.get("LM_EVAL_CMD", "lm_eval"),
                    help="Aufruf von lm_eval, Vorgabe aus LM_EVAL_CMD")
+    g.add_argument("--eval-include-path", default=eval_probe.SUITE_TASKS,
+                   help="Verzeichnis mit eigenen lm-eval-Aufgaben (Vorgabe: lm_eval_tasks/ der "
+                        "Suite, z.B. global_mmlu_de_gen); leer = keine")
     return p
 
 
@@ -817,6 +821,7 @@ def main() -> int:
                 args.host, args.model, args.evals, api_post, args.eval_ctx, args.eval_think,
                 args.eval_max_tokens, args.eval_limit or None, work, args.lm_eval_cmd,
                 seed=args.seed, concurrency=args.eval_concurrency,
+                include_path=args.eval_include_path or None,
             )
         except Exception as exc:
             print(f"  -> FEHLER Evals: {exc}", file=sys.stderr)

@@ -157,6 +157,21 @@ python bench_ollama.py --model qwen4-ud:35b-a3b-q4_K_XL --kv-cache-type q8_0 \
 Aus Git Bash nur mit `MSYS_NO_PATHCONV=1` aufrufen (oder aus PowerShell), sonst
 macht MSYS aus `/home/...` still `C:/Program Files/Git/home/...`.
 
+Schreibweise der Typen in `--kld-types`:
+
+| Typ | Bedeutung |
+|---|---|
+| `q8_0` | K und V als q8_0 (so stellt Ollama es ein) |
+| `q4_0/f16` | K und V getrennt: nur die Keys quantisiert |
+| `f16` | Kontrolle: zweiter Lauf wie die Referenz, misst den Rauschboden des Laufwegs |
+| `…:nofa` | Flash Attention aus (nur mit f16-V), anderer Attention-Kernel |
+| `…:ub256` | Micro-Batch 256 statt 512: andere Matmul-Kachelung, KV unverändert |
+
+Die Zusätze lassen sich kombinieren (`f16:nofa:ub256`) und gelten nur für den
+Vergleichslauf, nie für die Referenz. Sie trennen KV-Effekte von Rechenweg-Effekten:
+Zeigt ein Modell schon bei `f16:ub256` eine deutliche KLD, liegt das nicht am
+KV-Cache (am 04.12.2026 der Verdacht bei Qwen4-35B-A3B: 0,015 bei jeder Änderung).
+
 `--kld-work-dir` enthält `wiki.test.raw` (WikiText-2-raw Test, aus `datasets`
 zusammengesetzt) und nimmt die Referenz-Logits auf. Das sind rund n_vocab·2 Byte
 je bewertetem Token, bei Qwen etwa 0,5 MB, bei 16 Chunks à 4096 also etwa 16 GB.
@@ -169,15 +184,31 @@ ghcr.io am 04.12.2026 nur 0,6 MB/s lieferte.
 läuft gegen den OpenAI-Endpunkt der Bench-Instanz, mit denselben Gewichten,
 demselben KV-Typ und demselben Chat-Template wie die Durchsatzmessung. Je Aufgabe
 stehen die lm-eval-Kennzahlen im JSON, dazu unter `per_item` die Einzelwerte je
-`doc_id`. Daraus lassen sich gepaarte Vergleiche zwischen zwei Läufen rechnen
+`doc_id` (`per_item.<teilaufgabe>["<metrik>,<filter>"] = [[doc_id, wert], ...]`,
+z. B. `"exact_match,flexible-extract"` wie in den lm-eval-Ergebnissen). Daraus lassen sich gepaarte Vergleiche zwischen zwei Läufen rechnen
 (z. B. Bootstrap über dieselben Items), statt nur Mittelwerte nebeneinanderzustellen.
 
 ```bash
 export LM_EVAL_CMD="wsl.exe -d Ubuntu -- /home/<user>/.venvs/kvq/bin/lm_eval"
 python bench_ollama.py --model qwen3.8:27b --kv-cache-type q8_0 \
-    --evals ifeval gpqa_diamond_cot_zeroshot global_mmlu_full_de \
-    --eval-limit 200 --eval-think off --eval-ctx 32768 --eval-max-tokens 4096
+    --evals ifeval mmlu_pro:40 global_mmlu_de_gen:285 mgsm_native_cot_de bbh_cot_zeroshot:20 \
+    --eval-think off --eval-ctx 32768 --eval-max-tokens 4096
 ```
+
+- Nur Aufgaben mit Textantwort (`generate_until`). Multiple-Choice-Aufgaben
+  brauchen Log-Wahrscheinlichkeiten, die der Chat-Endpunkt nicht liefert
+  (`global_mmlu_full_de`, `include_*`, `openai_mmmlu_*` fallen damit weg).
+  Gesperrte Datensätze (`gpqa_*`, `mmlu_de_llama` aus Metas Eval-Details) laufen
+  nur mit einem HF-Token, der dort freigeschaltet ist; unserer ist es nicht
+  (gemessen 04.12.2026).
+- `aufgabe:N` begrenzt nur diese Aufgabe (bei Gruppen je Teilaufgabe),
+  `--eval-limit` gilt für alle ohne eigenes `:N`. Die Grenze steht je Aufgabe im JSON.
+- Eigene Aufgaben der Suite liegen in `lm_eval_tasks/` und werden automatisch per
+  `--include_path` mitgegeben (`--eval-include-path ''` schaltet das ab):
+
+| Aufgabe | Was | Warum eigen |
+|---|---|---|
+| `global_mmlu_de_gen` | Global-MMLU Deutsch (CohereForAI, 14 042 Fragen, 57 Fächer) mit Textantwort „Die Antwort ist (X)“, Metrik `exact_match` (strict/flexible) | Einzige freie deutsche Wissensaufgabe mit Textantwort. Die Fächer sind reihum verzahnt, `:285` zieht also 5 je Fach, nicht 285 aus Algebra |
 
 - `--eval-think off` schickt `reasoning_effort=none`. `on` lässt den
   Modell-Default, jeder andere Wert geht als `reasoning_effort` durch (Qwen4:

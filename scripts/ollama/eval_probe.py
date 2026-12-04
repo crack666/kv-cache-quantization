@@ -22,6 +22,9 @@ lm-eval laeuft in einer eigenen Umgebung (nicht Standardbibliothek). Aufruf uebe
 ``--lm-eval-cmd`` oder die Umgebungsvariable LM_EVAL_CMD, z. B.
 ``wsl.exe -d Ubuntu -- /home/<user>/.venvs/kvq/bin/lm_eval``. Beginnt der Befehl
 mit ``wsl``, werden Windows-Pfade fuer den Aufruf nach /mnt/<lw>/ umgeschrieben.
+
+Eigene Aufgaben der Suite liegen in ``lm_eval_tasks/`` neben dieser Datei und
+werden per ``--include_path`` mitgegeben (z. B. ``global_mmlu_de_gen``).
 """
 
 import glob
@@ -32,6 +35,8 @@ import subprocess
 import time
 import urllib.request
 from typing import Callable, Dict, List, Optional
+
+SUITE_TASKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lm_eval_tasks")
 
 
 def _wsl_path(path: str) -> str:
@@ -51,17 +56,24 @@ def _api_delete(host: str, model: str) -> None:
 
 
 def _per_item(samples_file: str) -> Dict[str, list]:
-    """Einzelwerte je doc_id aus der lm-eval-Samples-Datei: {metrik: [[doc_id, wert], ...]}."""
+    """Einzelwerte je doc_id aus der lm-eval-Samples-Datei: {"metrik,filter": [[doc_id, wert], ...]}.
+
+    Der Schluessel folgt der Schreibweise von lm-eval in den Ergebnissen
+    ("exact_match,strict_match"). Aufgaben mit mehreren Filtern schreiben je Filter eine
+    Zeile pro doc_id; ohne den Filter im Schluessel liefen die Werte zusammen (bis
+    04.12.2026 so, global_mmlu_de_gen hatte 10 Eintraege fuer 5 Fragen).
+    """
     out: Dict[str, list] = {}
     with open(samples_file, encoding="utf-8") as fh:
         for line in fh:
             s = json.loads(line)
+            flt = s.get("filter") or "none"
             for k in s.get("metrics", []):
                 v = s.get(k)
                 if isinstance(v, bool):
                     v = int(v)
                 if isinstance(v, (int, float)):
-                    out.setdefault(k, []).append([s.get("doc_id"), v])
+                    out.setdefault(f"{k},{flt}", []).append([s.get("doc_id"), v])
     return out
 
 
@@ -78,6 +90,7 @@ def run_evals(
     lm_eval_cmd: str,
     seed: int = 42,
     concurrency: int = 1,
+    include_path: Optional[str] = SUITE_TASKS,
 ) -> dict:
     """Je Aufgabe ein lm-eval-Lauf. Ergebnisblock fuer das Harness-JSON."""
     name, _, tag = model.partition(":")
@@ -102,8 +115,13 @@ def run_evals(
         "max_gen_toks": max_tokens,
         "limit": limit,
         "seed": seed,
+        "include_path": None,
         "tasks": {},
     }
+    include_args: List[str] = []
+    if include_path and os.path.isdir(include_path):
+        include_args = ["--include_path", _wsl_path(include_path) if via_wsl else include_path]
+        result["include_path"] = os.path.relpath(include_path, os.path.dirname(SUITE_TASKS))
     try:
         for spec in tasks:
             # "aufgabe:N" setzt die Grenze nur fuer diese Aufgabe (bei Gruppen je Teilaufgabe).
@@ -122,7 +140,7 @@ def run_evals(
                 "--seed", str(seed),
                 "--log_samples",
                 "--output_path", _wsl_path(out_dir) if via_wsl else out_dir,
-            ]
+            ] + include_args
             if task_limit:
                 args += ["--limit", str(task_limit)]
             print(f"     lm-eval {task} ...", flush=True)

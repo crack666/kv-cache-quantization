@@ -1,0 +1,45 @@
+# Global-MMLU Deutsch als Aufgabe mit Textantwort (generate_until).
+#
+# Warum eigene Aufgabe: Alle deutschen Wissensaufgaben in lm-eval 0.4 sind
+# multiple_choice und brauchen Log-Wahrscheinlichkeiten, die der Chat-Endpunkt
+# von Ollama nicht liefert. mmlu_de_llama (Textantwort) liest einen gesperrten
+# Meta-Datensatz (gemessen 04.12.2026: GatedRepoError mit unserem Token).
+# Global-MMLU (CohereForAI, Apache-2.0) ist frei und liegt im HF-Cache.
+#
+# Reihenfolge: process_docs verzahnt die 57 Faecher reihum, damit "--limit N"
+# bzw. "global_mmlu_de_gen:N" eine ausgewogene Stichprobe ueber alle Faecher
+# zieht statt der ersten N Fragen aus abstract_algebra. 285 = 5 je Fach.
+task: global_mmlu_de_gen
+dataset_path: CohereForAI/Global-MMLU
+dataset_name: de
+test_split: test
+output_type: generate_until
+num_fewshot: 0
+process_docs: !function utils.interleave_subjects
+doc_to_text: "Beantworte die folgende Multiple-Choice-Frage. Begründe kurz und beende deine Antwort mit der Zeile \"Die Antwort ist (X)\", wobei X einer der Buchstaben A, B, C oder D ist.\n\nFrage: {{question.strip()}}\nA) {{option_a}}\nB) {{option_b}}\nC) {{option_c}}\nD) {{option_d}}"
+doc_to_target: answer
+generation_kwargs:
+  until: []
+  do_sample: false
+  temperature: 0.0
+  max_gen_toks: 2048
+filter_list:
+  - name: strict_match
+    filter:
+      - function: regex
+        regex_pattern: "Antwort ist:?\\s*\\(?([ABCD])\\)?"
+      - function: take_first
+  - name: flexible_extract
+    filter:
+      - function: regex
+        regex_pattern: "\\b([ABCD])\\b"
+        group_select: -1
+      - function: take_first
+metric_list:
+  - metric: exact_match
+    aggregation: mean
+    higher_is_better: true
+    ignore_case: true
+    ignore_punctuation: true
+metadata:
+  version: 1.0
