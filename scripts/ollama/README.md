@@ -129,9 +129,75 @@ Messung als `prompt_tokens_measured` im Ergebnis.
 `error` protokolliert statt den Lauf abzubrechen — sie markieren die Grenze des
 Budgets und gehören in die Pareto-Front.
 
+## Zusatzbausteine (Schema 2.1)
+
+Seit Dezember 2026 kann derselbe Aufruf zwei weitere Messungen fahren. Ihre
+Ergebnisse landen als eigene Blöcke im selben JSON, damit Läufe verschiedener
+Modelle und Quants später gemeinsam ausgewertet werden können. Ohne `--contexts`
+laufen nur die Zusatzbausteine.
+
+**`kld` — KV-Empfindlichkeit** (`kld_probe.py`). `llama-perplexity` desselben
+llama.cpp-Stands wie Ollama rechnet das GGUF der Bench-Instanz einmal mit f16-KV
+und legt die Logits ab. Jeder Typ aus `--kld-types` läuft danach gegen diese
+Referenz. Je Typ stehen im JSON PPL, PPL-Verhältnis, Δ-PPL, mittlere, mediane,
+99-%- und maximale KL-Divergenz sowie die Top-1-Übereinstimmung, dazu alle
+Statistikzeilen roh unter `stats`. Das ist die praktische Gegenprobe zur
+Kurtosis-These der Arbeit. Gemessen wird aber die blockweise llama.cpp-
+Quantisierung (32 Werte je Skala), nicht HQQ/quanto. Geteilte GGUFs (Qwen4 mit
+Engram-Datei) werden über die `split.no`-Metadaten zusammengesetzt.
+
+```bash
+python bench_ollama.py --model qwen4-ud:35b-a3b-q4_K_XL --kv-cache-type q8_0 \
+    --kld-types q8_0 q4_0 --kld-ctx 4096 --kld-chunks 16 \
+    --kld-work-dir '\\wsl$\Ubuntu\home\<user>\ai-models\eval' \
+    --kld-wsl-binary /home/<user>/src/llama.cpp-b12973/build/bin/llama-perplexity \
+    --kld-wsl-python /home/<user>/.venvs/kvq/bin/python
+```
+
+Aus Git Bash nur mit `MSYS_NO_PATHCONV=1` aufrufen (oder aus PowerShell), sonst
+macht MSYS aus `/home/...` still `C:/Program Files/Git/home/...`.
+
+`--kld-work-dir` enthält `wiki.test.raw` (WikiText-2-raw Test, aus `datasets`
+zusammengesetzt) und nimmt die Referenz-Logits auf. Das sind rund n_vocab·2 Byte
+je bewertetem Token, bei Qwen etwa 0,5 MB, bei 16 Chunks à 4096 also etwa 16 GB.
+Sie werden nach dem Lauf gelöscht (`--kld-keep-base` behält sie). Ohne
+`--kld-wsl-binary` läuft das Image `--kld-image` (Vorgabe
+`ghcr.io/ggml-org/llama.cpp:full-cuda13-b12973`). Den WSL-Weg gibt es, weil
+ghcr.io am 04.12.2026 nur 0,6 MB/s lieferte.
+
+**`evals` — Standard-Benchmarks** (`eval_probe.py`). lm-evaluation-harness
+läuft gegen den OpenAI-Endpunkt der Bench-Instanz, mit denselben Gewichten,
+demselben KV-Typ und demselben Chat-Template wie die Durchsatzmessung. Je Aufgabe
+stehen die lm-eval-Kennzahlen im JSON, dazu unter `per_item` die Einzelwerte je
+`doc_id`. Daraus lassen sich gepaarte Vergleiche zwischen zwei Läufen rechnen
+(z. B. Bootstrap über dieselben Items), statt nur Mittelwerte nebeneinanderzustellen.
+
+```bash
+export LM_EVAL_CMD="wsl.exe -d Ubuntu -- /home/<user>/.venvs/kvq/bin/lm_eval"
+python bench_ollama.py --model qwen3.8:27b --kv-cache-type q8_0 \
+    --evals ifeval gpqa_diamond_cot_zeroshot global_mmlu_full_de \
+    --eval-limit 200 --eval-think off --eval-ctx 32768 --eval-max-tokens 4096
+```
+
+- `--eval-think off` schickt `reasoning_effort=none`. `on` lässt den
+  Modell-Default, jeder andere Wert geht als `reasoning_effort` durch (Qwen4:
+  `low`/`high`/`xhigh`). Denk-Tokens zählen gegen `--eval-max-tokens`; mit
+  Denken also 16k–32k setzen.
+- Ollamas OpenAI-Endpunkt nimmt kein `num_ctx` an. Die Sonde legt dafür eine
+  Modellvariante `<name>:<tag>-evalctx<N>` an (nur ein Manifest) und löscht sie
+  danach wieder.
+- Die Rohausgaben von lm-eval (Results, Samples, Log) liegen unter
+  `<output-dir>/evals/<experiment_id>/<aufgabe>/`.
+
+Die Key-Kurtosis selbst misst weiter `scripts/analyze_kv_distributions.py` auf den
+HF-Gewichten. Für Hybrid-Modelle (Qwen3.8, Qwen4) nimmt das Skript nur die Layer
+mit KV-Cache auf. Bei Qwen4 misst es zusätzlich die Indexer-Keys der Sparse
+Attention.
+
 ## Ausgabe
 
-JSON nach `results/ollama_probe/raw/`, Schema v2.0 wie
-`results/raw/long_context_v2`, ergänzt um einen `runtime`-Block, der den
-llama.cpp-Pfad kennzeichnet. Die Thesis-Verzeichnisse (`results/raw/`,
-`results/figures/`, `results/tables/`) werden nicht angefasst.
+JSON nach `results/ollama_probe/raw/` (Qwen4-Vergleich: `results/qwen4_probe/raw/`),
+Schema v2.1. Es entspricht `results/raw/long_context_v2`, ergänzt um einen
+`runtime`-Block, der den llama.cpp-Pfad kennzeichnet, und die optionalen Blöcke
+`kld` und `evals`. Die Thesis-Verzeichnisse (`results/raw/`, `results/figures/`,
+`results/tables/`) werden nicht angefasst.

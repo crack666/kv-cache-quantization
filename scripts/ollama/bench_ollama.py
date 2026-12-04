@@ -27,6 +27,14 @@ Beispiel:
         --kv-cache-type q8_0 \
         --contexts 8192 32768 65536 131072 \
         --output-dir ../../results/ollama_probe/raw
+
+Zusatzbloecke (Schema 2.1, je optional, landen im selben JSON):
+    --kld-types q8_0 q4_0 --kld-work-dir <ordner mit wiki.test.raw>
+        KV-Empfindlichkeit: PPL, KL-Divergenz, Top-1 gegen f16-KV (kld_probe.py)
+    --evals ifeval gpqa_diamond_cot_zeroshot --eval-limit 200 --eval-think off
+        Standard-Benchmarks per lm-evaluation-harness inkl. Einzelwerten je Item
+        (eval_probe.py; lm_eval-Aufruf ueber --lm-eval-cmd oder LM_EVAL_CMD)
+    Ohne --contexts laufen nur die Zusatzbloecke.
 """
 
 import argparse
@@ -44,9 +52,12 @@ from typing import Dict, List, Optional
 import urllib.error
 import urllib.request
 
+import eval_probe
+import kld_probe
 import quality_probe
 
-SCHEMA_VERSION = "2.0"
+# 2.1: optionale Bloecke "kld" (KV-Empfindlichkeit) und "evals" (lm-eval), additiv.
+SCHEMA_VERSION = "2.1"
 NS_PER_S = 1_000_000_000
 
 # Needle-Protokoll wie in profiler_suite.py: fuenf Tiefen je Kontextlaenge.
@@ -212,6 +223,9 @@ def parse_llamacpp_buffers(container: str, since: str) -> dict:
     return buffers
 
 
+# Werte fuer qwen3.8:27b (16 KV-Layer). main() ersetzt sie aus den Architekturangaben
+# des gemessenen Modells: Qwen4-35B-A3B hat 10.6 KiB/Token bei q8_0, und die feste
+# Tabelle meldete dort am 04.12.2026 faelschlich einen falschen KV-Typ.
 KIB_PER_TOKEN = {"f16": 64.0, "q8_0": 34.0, "q4_0": 18.0}
 
 
@@ -620,7 +634,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--host", default="http://127.0.0.1:11435",
                    help="Bench-Instanz, NICHT die Produktions-Instanz auf 11434")
-    p.add_argument("--contexts", type=int, nargs="+", required=True)
+    p.add_argument("--contexts", type=int, nargs="*", default=[],
+                   help="Kontextlaengen fuer Durchsatz, VRAM, Needle und Qualitaetssonden. "
+                        "Leer lassen, um nur --kld-types oder --evals zu fahren")
     p.add_argument("--needle-depths", type=float, nargs="+", default=DEFAULT_DEPTHS)
     p.add_argument("--decode-tokens", type=int, default=128)
     p.add_argument("--warmup-runs", type=int, default=1)
@@ -630,6 +646,46 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--container", default="ollama-bench",
                    help="Container, dessen llama.cpp-Log fuer die Pufferwerte gelesen wird")
     p.add_argument("--tag", default=None, help="Zusatzkennung im Dateinamen, z.B. trackB")
+
+    g = p.add_argument_group("KV-Empfindlichkeit (kld_probe.py, Block 'kld' im JSON)")
+    g.add_argument("--kld-types", nargs="*", default=[],
+                   help="KV-Typen gegen die f16-Referenz, z.B. f16 q8_0 q4_0. 'f16' ist die "
+                        "Kontrolle (zweiter f16-Lauf = Rauschboden); 'K/V' setzt beide getrennt, "
+                        "z.B. q8_0/f16 (nur Keys quantisiert). Leer = aus")
+    g.add_argument("--kld-ctx", type=int, default=4096,
+                   help="Kontext je Chunk (4096 wie die Kurtosis-Stichprobe der Arbeit)")
+    g.add_argument("--kld-chunks", type=int, default=16,
+                   help="Anzahl Chunks; die Referenz-Logits brauchen ~n_vocab*2 Byte je bewertetem Token")
+    g.add_argument("--kld-work-dir", default=os.environ.get("KLD_WORK_DIR", ""),
+                   help="Host-Ordner mit dem Text (--kld-text), nimmt die Referenz-Logits auf. "
+                        "Vorgabe aus KLD_WORK_DIR")
+    g.add_argument("--kld-text", default="wiki.test.raw")
+    g.add_argument("--kld-image", default=kld_probe.DEFAULT_IMAGE,
+                   help="llama.cpp-Image; gleicher Stand wie das llama.cpp in Ollama")
+    g.add_argument("--kld-extra", default="",
+                   help="weitere llama-perplexity-Argumente, z.B. '-ot per_layer_token_embd=CPU'")
+    g.add_argument("--kld-keep-base", action="store_true", help="Referenz-Logits nicht loeschen")
+    g.add_argument("--kld-wsl-binary", default=os.environ.get("KLD_WSL_BINARY", ""),
+                   help="statt des Containers ein in WSL gebautes llama-perplexity "
+                        "(<quelle>/build/bin/llama-perplexity, gleicher Stand wie Ollama)")
+    g.add_argument("--kld-wsl-python", default=os.environ.get("KLD_WSL_PYTHON", "python3"),
+                   help="Python mit numpy in WSL, fuer gguf-py bei geteilten GGUFs")
+
+    g = p.add_argument_group("Standard-Benchmarks (eval_probe.py, Block 'evals' im JSON)")
+    g.add_argument("--evals", nargs="*", default=[],
+                   help="lm-eval-Aufgaben, z.B. ifeval gpqa_diamond_cot_zeroshot leaderboard_mmlu_pro "
+                        "global_mmlu_full_de. Leer = aus")
+    g.add_argument("--eval-limit", type=int, default=0, help="Items je Aufgabe (0 = alle)")
+    g.add_argument("--eval-think", default="off",
+                   help="off (reasoning_effort=none), on (Modell-Default) oder ein reasoning_effort")
+    g.add_argument("--eval-max-tokens", type=int, default=4096,
+                   help="max_gen_toks je Antwort; mit Denken deutlich hoeher setzen")
+    g.add_argument("--eval-ctx", type=int, default=32768, help="num_ctx der Eval-Modellvariante")
+    g.add_argument("--eval-concurrency", type=int, default=1)
+    g.add_argument("--eval-work-dir", default=None,
+                   help="Ablage der lm-eval-Ausgaben; Vorgabe <output-dir>/evals/<experiment_id>")
+    g.add_argument("--lm-eval-cmd", default=os.environ.get("LM_EVAL_CMD", "lm_eval"),
+                   help="Aufruf von lm_eval, Vorgabe aus LM_EVAL_CMD")
     return p
 
 
@@ -675,14 +731,25 @@ def main() -> int:
         print(f"KV-tragende Layer: {mi['kv_bearing_layers']} von {mi.get('num_layers')} "
               f"(full_attention_interval={mi.get('full_attention_interval')})")
 
+    if args.kld_types and not args.kld_work_dir:
+        print("ABBRUCH: --kld-types braucht --kld-work-dir (oder KLD_WORK_DIR) mit "
+              f"{args.kld_text}.", file=sys.stderr)
+        return 2
+
+    per_type = {t: kv_bytes_per_token(mi, t) for t in KIB_PER_TOKEN}
+    if all(per_type.values()):
+        KIB_PER_TOKEN.update({t: b / 1024.0 for t, b in per_type.items()})
+
     bpt = kv_bytes_per_token(mi, args.kv_cache_type)
-    if bpt:
+    if bpt and args.contexts:
         print(f"KV analytisch: {bpt/1024:.1f} KiB/Token "
               f"-> {bpt*max(args.contexts)/2**30:.2f} GiB bei {max(args.contexts)} Tokens")
 
-    print("Kalibriere Zeichen-je-Token ...", flush=True)
-    cpt = calibrate_chars_per_token(args.host, args.model, min(args.contexts))
-    print(f"  {cpt:.3f} Zeichen/Token")
+    cpt = 0.0
+    if args.contexts:
+        print("Kalibriere Zeichen-je-Token ...", flush=True)
+        cpt = calibrate_chars_per_token(args.host, args.model, min(args.contexts))
+        print(f"  {cpt:.3f} Zeichen/Token")
 
     measurements = []
     for ctx in args.contexts:
@@ -718,6 +785,41 @@ def main() -> int:
             })
         unload(args.host, args.model)
 
+    kld = None
+    if args.kld_types:
+        # Laeuft in einem eigenen llama.cpp-Container auf denselben Blobs; das
+        # Ollama-Modell ist oben entladen, die Karte also frei.
+        print(f"\nKV-Empfindlichkeit (llama-perplexity, c={args.kld_ctx}, {args.kld_chunks} Chunks) ...",
+              flush=True)
+        try:
+            kld = kld_probe.run_kld(
+                args.container, args.model, args.kld_types, args.kld_ctx, args.kld_chunks,
+                args.kld_work_dir, text_file=args.kld_text, image=args.kld_image,
+                extra_args=args.kld_extra.split() if args.kld_extra else [],
+                keep_base=args.kld_keep_base,
+                log_dir=os.path.join(args.output_dir, "logs"), seed=args.seed,
+                wsl_binary=args.kld_wsl_binary, wsl_python=args.kld_wsl_python,
+            )
+        except Exception as exc:
+            print(f"  -> FEHLER KLD: {exc}", file=sys.stderr)
+            kld = {"error": str(exc)[:600], "error_type": type(exc).__name__}
+
+    evals = None
+    if args.evals:
+        work = args.eval_work_dir or os.path.join(args.output_dir, "evals", experiment_id)
+        print(f"\nStandard-Benchmarks {args.evals} (think={args.eval_think}, "
+              f"num_ctx={args.eval_ctx}, limit={args.eval_limit or 'alle'}) ...", flush=True)
+        try:
+            evals = eval_probe.run_evals(
+                args.host, args.model, args.evals, api_post, args.eval_ctx, args.eval_think,
+                args.eval_max_tokens, args.eval_limit or None, work, args.lm_eval_cmd,
+                seed=args.seed, concurrency=args.eval_concurrency,
+            )
+        except Exception as exc:
+            print(f"  -> FEHLER Evals: {exc}", file=sys.stderr)
+            evals = {"error": str(exc)[:600], "error_type": type(exc).__name__}
+        unload(args.host, args.model)
+
     result = {
         "schema_version": SCHEMA_VERSION,
         "experiment_id": experiment_id,
@@ -748,6 +850,10 @@ def main() -> int:
         },
         "measurements": measurements,
     }
+    if kld is not None:
+        result["kld"] = kld
+    if evals is not None:
+        result["evals"] = evals
 
     os.makedirs(args.output_dir, exist_ok=True)
     path = os.path.join(args.output_dir, f"{experiment_id}.json")
