@@ -285,8 +285,97 @@ Rohdaten: `raw/*nacht-q38-q8_*`, `raw/*nacht-q4-q8_*`, `raw/*nacht-q4-f16_*`,
 `raw/*-aime_*`. Die Antworten von lm-eval liegen lokal unter `raw/evals/` (gitignored,
 etwa 13 MB je Lauf).
 
-## 6. Offen
+## 6. Abgleich mit der Masterarbeit: wo liegt der Sweet Spot?
 
+Die Arbeit hält die Gewichte in FP16 und quantisiert nur den Cache (HQQ, Gruppen zu 64,
+per-Token). Produktion hält die Gewichte in 4 Bit, und das bleibt so, weil genauere Gewichte
+nicht auf die Karte passen. Gemessen ist hier deshalb das, was für die Entscheidung zählt:
+was der KV-Typ **zusätzlich** zu den 4-Bit-Gewichten kostet. Referenz ist dabei dasselbe GGUF
+mit f16-KV. Wie weit 4-Bit-Gewichte vom eigentlichen Modell entfernt liegen, ist nicht
+gemessen. Ebenso offen ist, ob sich beide Fehler verstärken; die Arbeit lässt das ausdrücklich
+offen (Abschnitt „Gewichte in voller Präzision“).
+
+**Regime-Vorhersage an zwei neuen Modellen.** Qwen3.8 (κ̄ = 2,15) und Qwen4 (κ̄ = 0,11)
+fallen beide ins niedrige Regime (κ̄ < 3). Bisher stützte sich dieses Regime nur auf
+Gemma-4-E4B, und die Arbeit empfiehlt dafür INT4. Weil beide Modelle nicht in die Suche
+nach dem Prädiktor eingingen, ist das genau die Vorhersage an fremden Modellen, die der
+Arbeit nach eigener Aussage fehlt. Ergebnis auf KLD-Ebene:
+
+- q8_0 ist bei beiden verlustfrei, wie H1 vorhersagt. Bei Qwen3.8 bleibt es auf dem Boden,
+  bei Qwen4 ändert es in keiner Aufgabe etwas.
+- q4_0 kostet wenig: bei Qwen3.8 KLD 0,0032 (Top-1 97,6 %), bei Qwen4 +0,005 über dem
+  Boden.
+- Auf Aufgaben-Ebene ist q4_0 nicht geprüft. Needle, Multi-Needle und die Wörtlich-Probe
+  bestand Qwen3.8 mit q4_0 bis 260 809 Token fehlerfrei (`results/ollama_probe`,
+  27.08.2026, 19 Zellen).
+
+Einschränkung: Die Kurtosis stammt aus FP8-Gewichten unter HF, nicht aus dem Q4-GGUF.
+Quantisierte Gewichte erzeugen andere Keys, und die Arbeit verlangt dafür eine neue
+Erhebung. Die KLD-Werte stammen dagegen aus den Q4-Gewichten.
+
+**Mechanismus: Achse und Gruppe.** llama.cpp quantisiert `q8_0` und `q4_0` in Blöcken zu 32
+Werten entlang der Head-Dimension eines Tokens. Das entspricht der per-Token-Achse der Arbeit
+(HQQ `axis = 1`), mit halb so großen Gruppen und symmetrisch ohne Nullpunkt. Laut Arbeit
+scheitert diese Achse nur an festen Ausreißerkanälen in den Keys. Die gibt es hier nicht
+(Abschnitt 4), deshalb trägt per-Token. Zwei Beobachtungen passen zum Mechanismus („welche
+Werte sich einen Skalierungsfaktor teilen“):
+
+- Bei Qwen3.8 kosten die Keys auch hier mehr als die Values (q4_0 nur Keys 0,0025, nur
+  Values 0,0016), wenn auch weit entfernt vom Faktor 3 000 bei Qwen3-8B.
+- Die Value-Ausreißer von Qwen4 (κ̄ 74,6) sitzen in einzelnen Token, wie bei
+  Attention-Sinks. Eine per-Token-Gruppe hält einen solchen Ausreißer in seinem eigenen Block.
+  Entsprechend kostet q4_0 nur auf den Values nicht mehr als nur auf den Keys
+  (0,0196 gegen 0,0198).
+
+**Key-Bias.** Keines der beiden Sprachmodelle hat einen Bias der Key-Projektion (GGUF-Kopf,
+gelesen 05.12.2026; einzige Bias-Tensoren sind `ssm_dt.bias` der DeltaNet-Schichten). Der
+Fehlermodus von Qwen2-7B ist damit ausgeschlossen. Er wöge bei `q4_0` sogar schwerer als bei
+HQQ, weil `q4_0` keinen Nullpunkt hat, der einen konstanten Versatz auffangen könnte.
+
+**Kreuzungspunkt.** Die Arbeit sagt voraus: Mit 4-Bit-Gewichten rückt der Punkt, an dem der
+Cache die Gewichte einholt, in das Kontextfenster (H4a gilt nur bei FP16-Gewichten).
+Rechnung aus der Architektur, mit den Gewichten, die tatsächlich auf der GPU liegen:
+
+| | Gewichte GPU | KV je Token f16 / q8_0 / q4_0 | Kreuzung f16 / q8_0 / q4_0 | KV bei 262k q8_0 / q4_0 |
+|---|---:|---|---|---:|
+| Qwen3.8 | 15 339 MiB | 64 / 34 / 18 KiB | **245k** / 462k / 873k | 8 704 / 4 608 MiB |
+| Qwen4 | 23 291 MiB | 20 / 10,6 / 5,6 KiB | 1,19 Mio. / 2,2 Mio. / 4,2 Mio. | 2 720 / 1 440 MiB |
+
+Bei Qwen3.8 trifft die Vorhersage ein: Mit f16-KV überholt der Cache die Gewichte bei 245k,
+also innerhalb des Fensters von 262k. Dass das erst so spät geschieht und nicht wie in der
+Schätzung der Arbeit bei 28–69k, liegt am Hybridaufbau: Nur 16 von 64 Schichten tragen einen
+Cache. Das ist das architektonische Hinausschieben, das die Arbeit für Gemma beschreibt. Bei
+Qwen4 erreicht der Cache die Gewichte praktisch nie, denn dort ist das Gewicht der Engpass.
+
+**Durchsatz (H6).** Unter HQQ kostete die Quantisierung im Decode bis zu 162 % Zeit je Token.
+Die Arbeit vermutete, fusionierte Kernel könnten das senken. llama.cpp bestätigt das: Bei
+Qwen3.8 und 131k kostet q4_0 gegenüber q8_0 3,8 %, und f16 ist sogar langsamer als q8_0
+(61,7 gegen 79,5 tok/s; `results/ollama_probe`, 27.08.2026). Im Produktionsstack ist
+KV-Quantisierung damit nahezu kostenlos.
+
+**Folgerung: der Sweet Spot je Modell** (Gewichte fest in 4 Bit):
+
+- **Qwen3.8: Der KV-Typ ist der Hebel.** Mit q8_0 belegt Ollama bei 262k gerechnet etwa
+  27 500 MiB. Das läuft (Produktion), lässt aber neben dem Desktop keinen Platz für den
+  Embedder (4,2 GB). q4_0 senkt den Bedarf auf gerechnet etwa 23 400 MiB, kostet im Decode
+  rund 4 % und an KLD 0,0032. Dafür spricht die Regime-Empfehlung der Arbeit.
+  **Kandidat: Q4_K_M + q4_0-KV + 262k.** Vor dem Umstellen braucht es die Benchmarks mit
+  q4_0.
+- **Qwen4: Der KV-Typ ist kein Hebel.** Bei 262k spart q4_0 nur 1,3 GB, über einem
+  KLD-Boden, der ohnehin schon hoch ist. Den Platz fressen die Gewichte (23,3 GB GPU, dazu
+  11 GB Engram im RAM). **q8_0 bleibt richtig**, und 262k gehen nur ohne Embedder daneben.
+- Nach der Arbeit wäre „Keys q8_0, Values q4_0“ die feinere Wahl, weil der Schaden auf der
+  Key-Seite sitzt. Ollama kennt aber nur einen KV-Typ für beide (`OLLAMA_KV_CACHE_TYPE`),
+  und der gilt für den ganzen Container. Ein Wechsel auf q4_0 trifft deshalb auch
+  `gemma4:26b` (SFO), dessen Kurtosis nicht gemessen ist.
+- Offen bleibt die Frage aus dem Ausblick der Arbeit: Verändert sich die Kurtosis mit der
+  Sequenzlänge? Auch hier ist sie nur an 4 096 Token erhoben, betrieben wird bis 262k.
+
+## 7. Offen
+
+- Qwen3.8 mit q4_0-KV: die fünf Standard-Benchmarks, gepaart gegen den q8_0-Lauf vom
+  05.12., dazu 262k-Durchsatz und Needle für q8_0 und q4_0. Das entscheidet den Sweet Spot
+  aus Abschnitt 6.
 - Qwen4-27B (dicht), sobald veröffentlicht: der saubere Vergleich MoE gegen dicht bei
   gleicher Generation.
 - HF-Referenz-Logits für Qwen4, um zu klären, welcher llama.cpp-Weg dem Modell am nächsten
