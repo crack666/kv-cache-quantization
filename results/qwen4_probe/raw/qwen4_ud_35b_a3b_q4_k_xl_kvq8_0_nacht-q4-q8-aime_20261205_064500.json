@@ -1,0 +1,214 @@
+{
+  "schema_version": "2.1",
+  "experiment_id": "qwen4_ud_35b_a3b_q4_k_xl_kvq8_0_nacht-q4-q8-aime_20261205_064500",
+  "timestamp": "2026-12-05T07:08:44",
+  "model": "qwen4-ud:35b-a3b-q4_K_XL",
+  "model_config": {
+    "family": "qwen4exp",
+    "parameter_size": "56.4B",
+    "quantization_level": "Q4_K_M",
+    "architecture": "qwen4exp",
+    "num_layers": 41,
+    "num_q_heads": 16,
+    "num_kv_heads": 2,
+    "head_dim_k": 256,
+    "head_dim_v": 256,
+    "max_position_embeddings": 1048576,
+    "full_attention_interval": 4,
+    "gqa_ratio": "8:1",
+    "kv_bearing_layers": 10
+  },
+  "runtime": {
+    "engine": "ollama/llama.cpp",
+    "host": "http://127.0.0.1:11435",
+    "weight_quant": "Q4_K_M",
+    "note": "Gewichte GGUF-quantisiert, nicht FP16 wie in der Arbeit; KV-Quantisierung durch llama.cpp, nicht quanto/HQQ."
+  },
+  "kv_quant": {
+    "enabled": true,
+    "kv_cache_type": "q8_0",
+    "backend": "llama.cpp",
+    "analytic_bytes_per_token": 10880.0
+  },
+  "hardware": {
+    "gpu_name": "NVIDIA GeForce RTX 5090",
+    "vram_total_mb": 32607.0,
+    "driver_version": "621.40"
+  },
+  "config": {
+    "seed": 42,
+    "warmup_runs": 1,
+    "measure_runs": 3,
+    "decode_tokens": 128,
+    "needle_depths": [
+      0.1,
+      0.25,
+      0.5,
+      0.75,
+      0.9
+    ],
+    "chars_per_token": 0.0
+  },
+  "measurements": [],
+  "evals": {
+    "harness": "lm-evaluation-harness",
+    "endpoint": "http://127.0.0.1:11435/v1/chat/completions",
+    "eval_model": "qwen4-ud:35b-a3b-q4_K_XL-evalctx40960",
+    "num_ctx": 40960,
+    "think": "on",
+    "max_gen_toks": 32768,
+    "limit": null,
+    "seed": 42,
+    "include_path": "lm_eval_tasks",
+    "tasks": {
+      "aime25": {
+        "limit": null,
+        "runtime_s": 1419.1,
+        "lm_eval_version": "0.4.13",
+        "results": {
+          "aime25": {
+            "sample_len": 30,
+            "exact_match,none": 0.8,
+            "exact_match_stderr,none": 0.07427813527082075
+          }
+        },
+        "n_samples": {
+          "aime25": {
+            "original": 30,
+            "effective": 30
+          }
+        },
+        "versions": {
+          "aime25": 0.0
+        },
+        "results_file": "aime25\\qwen4-ud__35b-a3b-q4_K_XL-evalctx40960\\results_2026-12-05T07-08-39.423401.json",
+        "per_item": {
+          "aime25": {
+            "exact_match,none": [
+              [
+                0,
+                1
+              ],
+              [
+                1,
+                1
+              ],
+              [
+                2,
+                1
+              ],
+              [
+                3,
+                1
+              ],
+              [
+                4,
+                1
+              ],
+              [
+                5,
+                1
+              ],
+              [
+                6,
+                0
+              ],
+              [
+                7,
+                0
+              ],
+              [
+                8,
+                1
+              ],
+              [
+                9,
+                1
+              ],
+              [
+                10,
+                1
+              ],
+              [
+                11,
+                1
+              ],
+              [
+                12,
+                0
+              ],
+              [
+                13,
+                0
+              ],
+              [
+                14,
+                0
+              ],
+              [
+                15,
+                1
+              ],
+              [
+                16,
+                1
+              ],
+              [
+                17,
+                1
+              ],
+              [
+                18,
+                1
+              ],
+              [
+                19,
+                1
+              ],
+              [
+                20,
+                1
+              ],
+              [
+                21,
+                1
+              ],
+              [
+                22,
+                1
+              ],
+              [
+                23,
+                1
+              ],
+              [
+                24,
+                1
+              ],
+              [
+                25,
+                1
+              ],
+              [
+                26,
+                1
+              ],
+              [
+                27,
+                0
+              ],
+              [
+                28,
+                1
+              ],
+              [
+                29,
+                1
+              ]
+            ]
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B gegen Qwen3.8-27B: KV-Empfindlichkeit, Kurtosis, Durchsatz
 
-**Stand:** 2026-12-04, Abend · **Branch:** `main` · **Ticket:** ai-stack#206
+**Stand:** 2026-12-05, nach dem Nachtlauf · **Branch:** `main` · **Ticket:** ai-stack#206
 **Nicht Teil der Masterarbeit.** Diese interne Untersuchung prüft, ob Qwen4 Qwen3.8 in den
 LiteLLM-Pools ablösen kann, und ob die Key-Kurtosis-These der Arbeit auf die neue
 Hybrid-Generation trägt.
@@ -39,7 +39,16 @@ Rohdaten: `raw/` (Harness-JSONs, Schema 2.1, Logs unter `raw/logs/`),
 3. **Durchsatz:** Qwen4 decodiert trotz 3B aktiver Parameter nicht schneller als das dichte
    Qwen3.8 (125 gegen 140 tok/s bei 8k). Bei 131k liegt der Prefill bei 3 391 gegen
    2 222 tok/s. Der KV-Cache ist auf ein Drittel geschrumpft, die Spitzenbelegung liegt aber
-   bei 31,6 GB, weil die Gewichte 23,3 GB VRAM belegen.
+   bei 31,6 GB, weil die Gewichte 23,3 GB VRAM belegen. Den vollen Kontext von 262k trägt
+   Qwen4 mit q8_0 ganz auf der GPU (Prefill 2 868, Decode 55 tok/s, Needle 5/5). Mit f16-KV
+   muss Ollama dafür 2,5 GiB Gewichte in den RAM schieben, und der Prefill fällt auf 1 921.
+   Qwen3.8 passt mit 262k nicht in 32 GB.
+4. **In Aufgaben liegen beide Modelle gleichauf** (Abschnitt 5). Ohne Denken zeigt keiner
+   der fünf Standard-Benchmarks einen signifikanten Unterschied, mit Denken löst Qwen4 bei
+   AIME25 24 von 30 Aufgaben, Qwen3.8 20 (p = 0,29). Auch die KLD von 0,015 schlägt nicht
+   durch: Qwen4 mit f16-KV und mit q8_0-KV unterscheidet sich in keiner Aufgabe. Der
+   scheinbare Rückstand von 11 Punkten bei MGSM (Mathe, deutsch) kam aus der
+   Antwortextraktion von lm-eval, nicht aus dem Modell.
 
 ## 2. Durchsatz und Speicher (Ollama 0.40.21, KV q8_0, MTP an)
 
@@ -51,6 +60,21 @@ Rohdaten: `raw/` (Harness-JSONs, Schema 2.1, Logs unter `raw/logs/`),
 | 32 768 | Qwen4 | 3 735* | 123,0 | 340 | 31 382 | 5/5 |
 | 131 072 | Qwen3.8 | 2 222 | 93,6 | 4 352 | 29 395 | 5/5 |
 | 131 072 | Qwen4 | 3 391 | 88,9 | 1 360 | 31 642 | 5/5 |
+| 262 144 | Qwen4 | 2 868 | 55,1 | 2 720 | 32 069 | 5/5 |
+| 131 072 | Qwen4, **f16-KV** | 4 029 | 99,7 | 2 560 | 31 674 | 5/5 |
+| 262 144 | Qwen4, **f16-KV** | 1 921 | 51,5 | 5 120 | 31 667 | 5/5 |
+
+262k und f16 stammen aus dem Nachtlauf 04./05.12.2026 (`raw/*nacht-q4-q8*`,
+`raw/*nacht-q4-f16*`), die übrigen Zeilen aus dem Lauf vom 04.12. tagsüber. Die 131k-Zeilen
+von q8_0 und f16 sind deshalb nicht streng vergleichbar. Bei 262k mit f16-KV liegen nur
+noch 20 687 statt 23 291 MiB Gewichte auf der GPU (`buffers.model_gpu_mib`): Ollama schiebt
+2,5 GiB in den RAM, um Platz für den doppelt so großen Cache zu schaffen, daher der
+langsamere Prefill. Alle Läufe bestehen Needle über fünf Tiefen und den Wörtlich-Test.
+
+**Qwen3.8 bei 262k nicht gemessen:** Bei 131k belegt es 29 395 MiB, der KV-Cache wächst
+bis 262k um weitere 4 352 MiB auf rechnerisch etwa 33 700 MiB. Das passt nicht in 32 GB,
+Ollama würde Layer in den RAM legen, und der Durchsatz wäre kein Vergleich mehr (gerechnet,
+nicht gemessen).
 
 \* Die zwei Prefill-Läufe streuen stark (8k: 15,97 s und 4,71 s; 32k: 6,19 s und 14,46 s).
 Der erste Lauf nach dem Laden zahlt vermutlich das Einblenden der Engram-Tabelle aus dem RAM.
@@ -128,7 +152,9 @@ Daraus folgt:
 - KV-Typen lassen sich bei Qwen4 nur oberhalb dieses Bodens vergleichen: q8_0 kostet
   messbar nichts, q4_0 etwa +0,005.
 - Dieselbe Streuung entsteht in Produktion bei jeder anderen Batch-Größe oder
-  Server-Version. Ob sie schadet, zeigen nur Aufgaben (Nachtlauf mit Qwen4 f16 gegen q8_0).
+  Server-Version. Ob sie schadet, zeigen nur Aufgaben: Qwen4 mit f16- und mit q8_0-KV
+  unterscheidet sich in keiner der fünf Standard-Aufgaben (Abschnitt 5, Nachtlauf
+  04./05.12.2026).
 
 **Ursache offen.** Verdächtig ist die diskrete Expertenwahl des MoE-Routings: Kleine
 Unterschiede im Hidden State kippen bei knappen Token die Top-k-Auswahl. Infrage kommen
@@ -190,11 +216,57 @@ Blockweise Quantisierung mit 32er-Skalen fängt Ausreißer in einzelnen Token oh
 Kurtosis über alle Werte ist dafür das falsche Maß, und die Value-Ausreißer schlagen
 entsprechend nicht durch.
 
-## 5. Offen
+## 5. Aufgaben (Standard-Benchmarks)
 
-- Nachtlauf 04./05.12. (`scripts/ollama/nacht_qwen4.sh`): 262k-Kontext und Standard-Benchmarks
-  (IFEval, MMLU-Pro, Global-MMLU de, MGSM de, BBH) für Qwen4 q8_0, Qwen3.8 q8_0 und Qwen4
-  f16, dazu AIME25 mit Denken. Zeigt sich die KLD von 0,015 in Aufgaben?
+Nachtlauf 04./05.12.2026, `scripts/ollama/nacht_qwen4.sh`. Für die Benchmarks wird lm-eval
+0.4.13 gegen den Bench-Container genutzt (Ollama 0.40.21, Port 11435), mit Kontext 32 768,
+höchstens 4 096 neuen Token und Seed 42. Ohne Denken laufen IFEval komplett,
+MMLU-Pro mit 40 je Fach, Global-MMLU de mit 285, MGSM de komplett und BBH mit 20 je
+Teilaufgabe. AIME25 läuft mit Denken, Kontext 40 960 und höchstens 32 768 neuen Token.
+Paarvergleich per `compare_evals.py`: gleiche Fragen, exakter McNemar-Test.
+
+| Aufgabe (Metrik) | n | Qwen3.8 q8_0 | Qwen4 q8_0 | Qwen4 f16 | Qwen4 q8_0 − Qwen3.8 | Qwen4 q8_0 − f16 |
+|---|---:|---:|---:|---:|---|---|
+| IFEval (prompt strict) | 541 | 81,3 | 80,2 | 78,7 | −1,1 (p = 0,63) | +1,5 (p = 0,36) |
+| IFEval (prompt loose) | 541 | 85,6 | 84,5 | 83,7 | −1,1 (p = 0,62) | +0,7 (p = 0,70) |
+| MMLU-Pro | 560 | 77,9 | 78,0 | 78,0 | +0,2 (p = 1,00) | 0,0 (p = 1,00) |
+| Global-MMLU de (flexible) | 285 | 89,5 | 87,4 | 89,5 | −2,1 (p = 0,29) | −2,1 (p = 0,24) |
+| MGSM de, **nachbewertet** | 250 | 89,2 | 86,8 | 88,8 | −2,4 (p = 0,26) | −2,0 (p = 0,27) |
+| MGSM de (flexible, lm-eval) | 250 | 83,6 | 72,4 | 72,8 | −11,2 (p < 0,001) | −0,4 (p = 1,00) |
+| BBH (flexible) | 540 | 90,2 | 87,4 | 87,8 | −2,8 (p = 0,08) | −0,4 (p = 0,86) |
+| AIME25, Denken an | 30 | 66,7 | 80,0 | – | +13,3 (p = 0,29) | – |
+
+**Kein Unterschied ist signifikant**, weder zwischen den Modellen noch zwischen den
+KV-Typen. Die Tendenz geht ohne Denken leicht zu Qwen3.8 (vier von fünf Aufgaben −1 bis
+−3 Punkte) und mit Denken zu Qwen4. Die 95-%-Intervalle reichen bei Global-MMLU, MGSM und
+BBH bis etwa −6 Punkte. Einen kleinen Rückstand ohne Denken schließen die Daten also nicht
+aus, einen großen schon.
+
+**MGSM: die Extraktion, nicht das Modell.** Der Filter `flexible-extract` nimmt die letzte
+Zahl der Antwort, und sein Muster zählt auch `$$` als Zahl. Qwen4 setzt das Ergebnis in 44
+von 250 Antworten in LaTeX (`$$12 + 6 = \boxed{18 \text{ Meilen}}$$`), lm-eval vergleicht dann
+`$$` mit 18. Beide Modelle hängen außerdem gern eine Kontrollzeile oder einen Satz mit einer
+weiteren Zahl an (`**Shiela zahlt jeden Monat 255 USD über 3 Monate.**`). Nach der
+Nachbewertung kippen nur noch 13 statt 37 Fragen zugunsten von Qwen3.8, und 7 statt 9
+zugunsten von Qwen4. `rescore_numeric.py` bewertet
+die gespeicherten Antworten aller Läufe mit derselben Regel neu: zuerst das letzte
+`\boxed{}`, sonst der letzte fette Ausdruck mit Zahl, sonst die letzte Zahl. Deutsche
+Tausenderpunkte werden dabei normalisiert. Die Werte stehen im Ergebnis-JSON unter
+`exact_match,boxed-fett-letzte`, die Regel unter `evals.tasks.mgsm_native_cot_de.nachbewertung`.
+BBH hat das Problem nicht (keine LaTeX-Reste in den Extraktionen).
+
+**Laufzeit.** Qwen4 war bei MMLU-Pro (14 gegen 36 min), BBH (15 gegen 31) und MGSM (5,5
+gegen 9,6) deutlich schneller. Das liegt an der Antwortlänge, nicht am Decode: Bei
+MMLU-Pro antwortet Qwen4 im Median mit 458 Zeichen, Qwen3.8 mit 1 567. Bei IFEval schreibt
+Qwen4 länger (Median 1 393 gegen 796 Zeichen), dort brauchen beide etwa 30 min. Bei AIME
+mit Denken brauchte Qwen4 24 min, Qwen3.8 27.
+
+Rohdaten: `raw/*nacht-q38-q8_*`, `raw/*nacht-q4-q8_*`, `raw/*nacht-q4-f16_*`,
+`raw/*-aime_*`. Die Antworten von lm-eval liegen lokal unter `raw/evals/` (gitignored,
+etwa 13 MB je Lauf).
+
+## 6. Offen
+
 - Qwen4-27B (dicht), sobald veröffentlicht: der saubere Vergleich MoE gegen dicht bei
   gleicher Generation.
 - HF-Referenz-Logits für Qwen4, um zu klären, welcher llama.cpp-Weg dem Modell am nächsten
