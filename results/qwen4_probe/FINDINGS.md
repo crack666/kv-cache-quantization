@@ -375,7 +375,30 @@ Was daraus folgt, hängt vom Ergebnis ab:
 - An `django-11734` und `pylint-7080` laufen beide in die Grenze und geben einen leeren
   Patch ab. Qwen4 debuggte bei Schritt 100 noch zielgerichtet.
 - Ein Schritt kostet bei Qwen4 etwa 3,3 s, bei Qwen3.8 etwa 2 s. Qwen4 ist pro Schritt
-  also langsamer, obwohl es nur 3B aktive Parameter hat.
+  also langsamer, obwohl es nur 3B aktive Parameter hat. Die Zerlegung über alle 461
+  Modellaufrufe stammt aus den Zeitstempeln der Trajektorien; die Befehle selbst brauchen
+  bei beiden im Median 0,2–0,3 s:
+
+  | | Qwen4 | Qwen3.8 |
+  |---|---:|---:|
+  | Modellaufruf, Median / Mittel | 1,7 / 2,7 s | 1,2 / 1,5 s |
+  | Ausgabe-Token je Modellsekunde | 57 | 117 |
+  | Aufrufe bis 5 s: Median Zeit bei Median Ausgabe | 1,53 s bei 63 Token | 1,24 s bei 128 Token |
+  | Aufrufe über 5 s (Anteil an der Modellzeit) | 28 von 239 (39 %) | 0 von 222 |
+
+  Qwen4 schreibt pro Schritt nicht mehr. Es hat zwei andere Kosten:
+  - Auch kurze Antworten kosten etwa 1 s mehr.
+  - Die langen Antworten (900–1 400 Token) laufen mit nur etwa 70 Token/s. Für Qwen4
+    allein, ohne Agentenschleife, maß der Nachtlauf bei 32k 123 Token/s.
+
+  An einer vollen Neuverarbeitung des Prompts liegt es nicht: Die langsamen Aufrufe
+  bekamen nur 29–1 238 neue Prompt-Token. Verdächtig sind die MTP-Entwürfe (4 statt 3,
+  bei Code und Tool-JSON womöglich oft verworfen) und Kosten je Anfrage der
+  Hybrid-Architektur mit Engram-Tabelle im RAM. Gemessen ist keins von beiden.
+- Mehr Schritte braucht Qwen4 nur bei der einen Aufgabe, die beide lösten (42 gegen 25).
+  Es las dabei mehr Code, der Prompt wuchs auf 28 900 statt 11 400 Token. Das ist ein
+  Einzelfall und noch kein Muster. Alle drei Aufgaben sind als „15 min – 1 hour“
+  eingestuft.
 - Die Grenze hätte das Ergebnis bestimmt, nicht das Modell. Der Hauptlauf nutzt deshalb
   den Standard von mini-swe-agent, 250 Schritte. Die beiden Aufgaben, die an der Grenze
   scheiterten, wiederholt er.
