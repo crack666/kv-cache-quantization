@@ -336,6 +336,42 @@ Agentenbetrieb für Qwen4 sprechen:
 - Der Prefill ist bei 131k um 53 % schneller.
 - Die Antworten sind kürzer.
 
+### 5.2 Agentik-Test: Aufbau und Vorbehalt (läuft seit 05.12.2026)
+
+Echte Repo-Aufgaben aus SWE-bench Verified: 50 feste Aufgaben, Seed 42
+(`agentik/instanzen.txt`). Bearbeitet werden sie mit mini-swe-agent 2.4.6, das per
+Tool-Call ein Bash-Werkzeug aufruft, höchstens 100 Schritte je Aufgabe. Bewertet wird mit
+der offiziellen SWE-bench-Harness, gepaart auf denselben Aufgaben. Skripte und Ablauf:
+`scripts/agentik/README.md`.
+
+**Einstellungen.** Beide Modelle laufen so wie der Pool `local`: Q4-Gewichte, KV q8_0,
+ein Slot, Kontext 131k, ohne Denken (`think: false`). Das Sampling ist bei beiden Qwens
+Empfehlung für den Modus ohne Denken. Für Qwen3.8 steht sie so in der Produktion
+(ai-stack#164), für Qwen4 auf der Modellkarte. mini-swe-agent schickt keine eigenen
+Sampling-Werte, es gilt also das Modelfile der Test-Tags.
+
+| | Qwen4 (`qwen4-ud:35b-a3b-swe`) | Qwen3.8 (`qwen3.8:27b-swe`) |
+|---|---|---|
+| temperature / top_p / top_k / min_p | 0.7 / 0.8 / 20 / 0 | 0.7 / 0.8 / 20 / 0 |
+| presence / repetition penalty | 1.5 / 1.0 | 1.5 / 1.0 |
+| MTP-Entwürfe | 4 (wie Nachtlauf) | 3 (wie Produktion) |
+
+**Vorbehalt: Wir testen anders als der Hersteller.**
+
+| | Hersteller | wir |
+|---|---|---|
+| Denken | an, Stufe `high` | aus |
+| Preset | für Denken (T 1.0, top_p 0.95, presence 0) | ohne Denken |
+| Gewichte | BF16 | Q4 |
+| Agent | eigene Harnesses, teils bis 150 Runden | mini-swe-agent, 100 Schritte |
+
+Was daraus folgt, hängt vom Ergebnis ab:
+- **Kein Vorsprung für Qwen4:** Damit ist er noch nicht widerlegt. Vor dem Verwerfen folgt
+  derselbe Test in der Form des Pools `agent`, also mit Denken und dem Preset dafür.
+- **Vorsprung für Qwen4:** Dann bleibt offen, ob er mit Denken noch wächst.
+
+Ob `think: false` über litellm bei Ollama ankommt, prüfen wir an den ersten Trajektorien.
+
 ## 6. Abgleich mit der Masterarbeit: wo liegt der Sweet Spot?
 
 Die Arbeit hält die Gewichte in FP16 und quantisiert nur den Cache (HQQ, Gruppen zu 64,
