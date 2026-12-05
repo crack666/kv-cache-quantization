@@ -38,11 +38,13 @@ Rohdaten: `raw/` (Harness-JSONs, Schema 2.1, Logs unter `raw/logs/`),
    der empfindlichere Teil, bei Qwen4 kosten Keys und Values gleich viel.
 3. **Durchsatz:** Qwen4 decodiert trotz 3B aktiver Parameter nicht schneller als das dichte
    Qwen3.8 (125 gegen 140 tok/s bei 8k). Bei 131k liegt der Prefill bei 3 391 gegen
-   2 222 tok/s. Der KV-Cache ist auf ein Drittel geschrumpft, die Spitzenbelegung liegt aber
-   bei 31,6 GB, weil die Gewichte 23,3 GB VRAM belegen. Den vollen Kontext von 262k trägt
-   Qwen4 mit q8_0 ganz auf der GPU (Prefill 2 868, Decode 55 tok/s, Needle 5/5). Mit f16-KV
-   muss Ollama dafür 2,5 GiB Gewichte in den RAM schieben, und der Prefill fällt auf 1 921.
-   Qwen3.8 passt mit 262k nicht in 32 GB.
+   2 222 tok/s. Der KV-Cache ist auf ein Drittel geschrumpft. Trotzdem belegt Ollama für
+   Qwen4 mehr VRAM (27 971 gegen 23 130 MiB bei 131k), weil die Gewichte auf der GPU 23,3
+   statt 15,3 GB groß sind. Bei 262k mit q8_0 sind es 31 476 MiB, die Karte ist damit
+   nahezu voll (Prefill 2 868, Decode 55 tok/s, Needle 5/5). Mit f16-KV muss Ollama
+   2,5 GiB Gewichte in den RAM schieben, und der Prefill fällt auf 1 921. Qwen3.8 läuft in
+   Produktion mit 262k und q8_0 (`qwen3.8:27b-ctx256k`) und käme hochgerechnet auf etwa
+   27 500 MiB; in dieser Reihe ist das nicht gemessen (Abschnitt 2).
 4. **In Aufgaben liegen beide Modelle gleichauf** (Abschnitt 5). Ohne Denken zeigt keiner
    der fünf Standard-Benchmarks einen signifikanten Unterschied, mit Denken löst Qwen4 bei
    AIME25 24 von 30 Aufgaben, Qwen3.8 20 (p = 0,29). Auch die KLD von 0,015 schlägt nicht
@@ -52,17 +54,24 @@ Rohdaten: `raw/` (Harness-JSONs, Schema 2.1, Logs unter `raw/logs/`),
 
 ## 2. Durchsatz und Speicher (Ollama 0.40.21, KV q8_0, MTP an)
 
-| Kontext | Modell | Prefill tok/s | Decode tok/s | KV MiB | VRAM-Spitze MiB | Multi-Needle |
+| Kontext | Modell | Prefill tok/s | Decode tok/s | KV MiB | Ollama-GPU MiB | Multi-Needle |
 |---:|---|---:|---:|---:|---:|---:|
-| 8 192 | Qwen3.8 | 2 506 | 139,9 | 272 | 24 216 | 5/5 |
-| 8 192 | Qwen4 | 1 110* | 125,1 | 85 | 31 290 | 5/5 |
-| 32 768 | Qwen3.8 | 3 500 | 148,3 | 1 088 | 25 268 | 5/5 |
-| 32 768 | Qwen4 | 3 735* | 123,0 | 340 | 31 382 | 5/5 |
-| 131 072 | Qwen3.8 | 2 222 | 93,6 | 4 352 | 29 395 | 5/5 |
-| 131 072 | Qwen4 | 3 391 | 88,9 | 1 360 | 31 642 | 5/5 |
-| 262 144 | Qwen4 | 2 868 | 55,1 | 2 720 | 32 069 | 5/5 |
-| 131 072 | Qwen4, **f16-KV** | 4 029 | 99,7 | 2 560 | 31 674 | 5/5 |
-| 262 144 | Qwen4, **f16-KV** | 1 921 | 51,5 | 5 120 | 31 667 | 5/5 |
+| 8 192 | Qwen3.8 | 2 506 | 139,9 | 272 | 17 818 | 5/5 |
+| 8 192 | Qwen4 | 1 110* | 125,1 | 85 | 24 849 | 5/5 |
+| 32 768 | Qwen3.8 | 3 500 | 148,3 | 1 088 | 18 914 | 5/5 |
+| 32 768 | Qwen4 | 3 735* | 123,0 | 340 | 25 342 | 5/5 |
+| 131 072 | Qwen3.8 | 2 222 | 93,6 | 4 352 | 23 130 | 5/5 |
+| 131 072 | Qwen4 | 3 391 | 88,9 | 1 360 | 27 971 | 5/5 |
+| 262 144 | Qwen3.8 | nicht gemessen | | 8 704 | ≈ 27 500 (gerechnet) | |
+| 262 144 | Qwen4 | 2 868 | 55,1 | 2 720 | 31 476 | 5/5 |
+| 131 072 | Qwen4, **f16-KV** | 4 029 | 99,7 | 2 560 | 28 927 | 5/5 |
+| 262 144 | Qwen4, **f16-KV** | 1 921 | 51,5 | 5 120 | 30 816 | 5/5 |
+
+Ollama-GPU ist `buffers.total_gpu_mib`, also das, was Ollama selbst auf der Karte belegt.
+Bis 05.12.2026 mittags stand in dieser Spalte die Spitzenbelegung der ganzen Karte
+(`vram_peak_mb`, etwa 24 216 / 31 290 MiB bei 8k). Die zählt Desktop und andere Prozesse
+mit (`vram_baseline_mb`, je nach Lauf 2,7 bis 8 GB) und taugt nicht für den Vergleich der
+Modelle.
 
 262k und f16 stammen aus dem Nachtlauf 04./05.12.2026 (`raw/*nacht-q4-q8*`,
 `raw/*nacht-q4-f16*`), die übrigen Zeilen aus dem Lauf vom 04.12. tagsüber. Die 131k-Zeilen
@@ -71,10 +80,21 @@ noch 20 687 statt 23 291 MiB Gewichte auf der GPU (`buffers.model_gpu_mib`): Oll
 2,5 GiB in den RAM, um Platz für den doppelt so großen Cache zu schaffen, daher der
 langsamere Prefill. Alle Läufe bestehen Needle über fünf Tiefen und den Wörtlich-Test.
 
-**Qwen3.8 bei 262k nicht gemessen:** Bei 131k belegt es 29 395 MiB, der KV-Cache wächst
-bis 262k um weitere 4 352 MiB auf rechnerisch etwa 33 700 MiB. Das passt nicht in 32 GB,
-Ollama würde Layer in den RAM legen, und der Durchsatz wäre kein Vergleich mehr (gerechnet,
-nicht gemessen).
+**Qwen3.8 bei 262k** ist die Produktionsform: Pool `local` → `qwen3.8:27b-ctx256k`
+(`num_ctx 262144`, KV q8_0, ein Slot; ai-stack `docs/INFRASTRUCTURE.md`, dort gemessen
+11.11.2026: 18 GB, 100 % GPU in `ollama ps`). Es sind dieselben Gewichte wie
+`qwen3.8:27b` in diesem Vergleich (gleiche Blobs, geprüft 05.12.2026 per
+`ollama show --modelfile`). In dieser Reihe ist 262k für Qwen3.8 nicht gemessen.
+Hochgerechnet aus 131k (23 130 MiB, dazu weitere 4 352 MiB KV) belegt Ollama etwa
+27 500 MiB, also rund 4 GB weniger als Qwen4. Bei 262k bleibt neben Qwen3.8 damit Platz
+für Desktop und Embedder, neben Qwen4 kaum. Ältere Messung derselben Gewichte
+(`results/ollama_probe/FINDINGS.md`, 27.08.2026, älteres Ollama): q8_0 bei 262k und 8k
+Füllung 62,5 tok/s, weil die Karte volllief; mit q4_0-KV 53,6 tok/s bei voller Füllung.
+
+Bis 05.12.2026 mittags stand hier: „Qwen3.8 passt mit 262k nicht in 32 GB“ (29 395 +
+4 352 ≈ 33 700 MiB). Das war falsch. Die 29 395 MiB waren die Spitzenbelegung der ganzen
+Karte, samt 6 GB Desktop. Deshalb liefen auch im Nachtlauf für Qwen3.8 nur die
+Benchmarks und kein 262k-Durchsatz.
 
 \* Die zwei Prefill-Läufe streuen stark (8k: 15,97 s und 4,71 s; 32k: 6,19 s und 14,46 s).
 Der erste Lauf nach dem Laden zahlt vermutlich das Einblenden der Engram-Tabelle aus dem RAM.
