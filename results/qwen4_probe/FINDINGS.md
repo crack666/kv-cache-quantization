@@ -12,6 +12,11 @@ bleibt in allen Pools. Begründung:
 - Sein einziger Vorteil, Kontext über 262k, verlangt einen zweiten Pool und Experten im RAM.
   Diesen Fall deckt bis auf Weiteres der Pool `cloud` ab.
 
+**Einschränkung, am selben Abend nachgetragen:** „gleichauf in den Aufgaben“ gilt nur für
+Wissen, Befolgen von Anweisungen und Rechnen. Den Vorsprung, den der Hersteller angibt,
+zeigt er ausschließlich bei Agentik und Coding mit Werkzeugen (§ 5.1). Genau so wird der
+Pool `local` genutzt (Cline, OpenClaw). Getestet haben wir das nicht.
+
 Neu bewertet wird, sobald ein dichtes Qwen4 erscheint. Auf Hugging Face gab es am
 05.12.2026 nur `Qwen4-35B-A3B` und `-FP8`. Die Harness steht dafür bereit
 (`scripts/ollama/nacht_qwen4.sh`), die Gegenwerte von Qwen3.8 liegen in `raw/`. Die
@@ -296,6 +301,40 @@ mit Denken brauchte Qwen4 24 min, Qwen3.8 27.
 Rohdaten: `raw/*nacht-q38-q8_*`, `raw/*nacht-q4-q8_*`, `raw/*nacht-q4-f16_*`,
 `raw/*-aime_*`. Die Antworten von lm-eval liegen lokal unter `raw/evals/` (gitignored,
 etwa 13 MB je Lauf).
+
+### 5.1 Herstellerangaben im Vergleich
+
+Die Modellkarte von `Qwen/Qwen4-35B-A3B` zeigt die Werte nur als Bild (`score.png`),
+abgelesen am 05.12.2026. Laut Karte rechnet das Modell standardmäßig mit Denken auf Stufe
+`high`, die Gewichte liegen in BF16. Welche Einstellungen für die Tabelle galten, steht nicht
+dabei.
+
+| Benchmark (Art) | Qwen4-35B-A3B | Qwen3.8-Flash-Next | Qwen3.8-27B | Qwen4 − 3.8-27B |
+|---|---:|---:|---:|---:|
+| DeepSWE v1.1 (Software Engineering) | 61,8 | 58,7 | 42,2 | +19,6 |
+| Terminal Bench 4.1 (Terminal-Agent) | 21,2 | 24,2 | 5,6 | +15,6 |
+| APEX Agents v1.1 (Agent-Aufgaben) | 59,0 | 61,0 | 47,5 | +11,5 |
+| AutomationBench-AA | 57,9 | 55,9 | 48,2 | +9,7 |
+| NL2Repo (Repository) | 51,7 | 48,1 | 42,3 | +9,4 |
+| Work360 (Berufsarbeit) | 42,9 | 43,7 | 37,1 | +5,8 |
+| AA-Briefcase v1.1 (Elo) | 1 486 | 1 567 | 1 391 | +95 |
+| HealthBench Professional | 47,4 | 34,8 | 29,8 | +17,6 |
+| FrontierCode-AA 2.0 | 16,1 | 27,1 | 14,9 | +1,2 |
+| GPQA (Wissen, Reasoning) | 86,9 | 91,7 | 89,2 | **−2,3** |
+| Chartography (Diagramme) | 27,8 | 24,6 | 27,8 | 0,0 |
+| VideoIndex (Video) | 52,9 | 51,4 | 51,9 | +1,0 |
+
+Der Vorsprung liegt fast nur bei Agentik und Coding mit Werkzeugen. Bei Wissen und Reasoning
+(GPQA) liegt Qwen3.8-27B vorn, bei Bild und Video gleichauf. Unsere Batterie deckt nur
+diese zweite Gruppe ab, und dort finden wir dasselbe wie der Hersteller. Die Messungen
+widersprechen den Angaben also nicht, sie messen etwas anderes.
+
+Offen bleibt, ob der Agentik-Vorsprung mit Q4-Gewichten und ohne Denken erhalten bleibt.
+So läuft der Pool `local`. Qwen4 reagiert stärker auf numerische Änderungen (§ 1, Punkt 1),
+und in langen Agentenschleifen summieren sich kleine Fehler. Zwei Messwerte würden im
+Agentenbetrieb für Qwen4 sprechen:
+- Der Prefill ist bei 131k um 53 % schneller.
+- Die Antworten sind kürzer.
 
 ## 6. Abgleich mit der Masterarbeit: wo liegt der Sweet Spot?
 
