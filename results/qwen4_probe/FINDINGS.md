@@ -5,6 +5,18 @@
 LiteLLM-Pools ablösen kann, und ob die Key-Kurtosis-These der Arbeit auf die neue
 Hybrid-Generation trägt.
 
+**Entscheidung (Mensch, 05.12.2026): Qwen4-35B-A3B wird nicht übernommen.** Qwen3.8-27B
+bleibt in allen Pools. Begründung:
+- In den Aufgaben liegen beide gleichauf (§ 5).
+- Qwen4 ist im Decode nicht schneller und belegt bis 262k mehr VRAM (§ 2).
+- Sein einziger Vorteil, Kontext über 262k, verlangt einen zweiten Pool und Experten im RAM.
+  Diesen Fall deckt bis auf Weiteres der Pool `cloud` ab.
+
+Neu bewertet wird, sobald ein dichtes Qwen4 erscheint. Auf Hugging Face gab es am
+05.12.2026 nur `Qwen4-35B-A3B` und `-FP8`. Die Harness steht dafür bereit
+(`scripts/ollama/nacht_qwen4.sh`), die Gegenwerte von Qwen3.8 liegen in `raw/`. Die
+Abschnitte 7 und 8 sind damit Material für später, kein offener Auftrag.
+
 Rohdaten: `raw/` (Harness-JSONs, Schema 2.1, Logs unter `raw/logs/`),
 `kv_distributions/` (Kurtosis-JSONs nach dem Protokoll der Arbeit).
 
@@ -500,6 +512,10 @@ auf Ryzen ist nichts gemessen, und es wäre noch ein Stack. Nicht jetzt.
    `ttl`). Kein Ollama-Fork.
 
 ## 8. Offen
+
+Seit der Entscheidung vom 05.12.2026 (siehe Kopf) wartet keiner dieser Punkte mehr auf
+Arbeit. Der Punkt q4_0-KV für Qwen3.8 (§ 6) bleibt als Hebel für die Produktion bestehen,
+unabhängig von Qwen4.
 
 - **Gewichte von Qwen4 in 5 oder 6 Bit.** Getestet ist bisher nur UD-Q4_K_XL. „q8_0“ in
   dieser Datei bezeichnet überall den KV-Cache, nicht die Gewichte. Unsloth liefert jede
