@@ -3,17 +3,27 @@
 # SWE-bench Verified mit mini-swe-agent, beide Modelle in Q4 und so eingestellt wie der
 # LiteLLM-Pool local (KV q8_0, ein Slot, kein Denken, gleiches Sampling).
 #
-#   swe_lauf.sh probe    die ersten 3 Aufgaben aus instanzen.txt, danach Bewertung
-#   swe_lauf.sh haupt    alle 50, in Bloecken zu 10 abwechselnd je Modell, danach Bewertung
+#   swe_lauf.sh probe    die ersten 3 Aufgaben aus instanzen.txt
+#   swe_lauf.sh haupt    alle 50, in Bloecken zu 10 abwechselnd je Modell
 #
-# Abwechselnde Bloecke halten den Vergleich gepaart, auch wenn die Zeit nicht fuer alle 50
-# reicht. Fertige Aufgaben ueberspringt mini-swe-agent; die Aufgaben der Probe zaehlen im
-# Hauptlauf mit.
+# Pausieren: Datei results/qwen4_probe/agentik/PAUSE anlegen. Der Lauf beendet die
+# laufende Aufgabe, holt die Produktions-Ollama zurueck, gibt das GPU-Tor frei, bewertet
+# das Fertige und endet. Fortsetzen: denselben Befehl noch einmal starten; die Pause-Datei
+# wird dabei entfernt. Fertige Aufgaben stehen in preds.json und werden uebersprungen
+# (status.py), die Bewertung ist je Modell inkrementell (run_id agentik-<modell>).
 #
-# GPU-Tor wie in scripts/ollama/nacht_qwen4.sh: vor jedem Block pruefen, im Lauf jede
-# Minute ohne GPU-Auslastung. Schliesst es, wird der Block abgebrochen, die Bench-Instanz
-# gestoppt und der Block nach dem Oeffnen wiederholt. Produktions-Ollama ist waehrend des
-# Laufs aus und kommt am Ende zurueck (auch bei Abbruch des Skripts, per trap).
+# Je Block: erst alle Aufgaben mit Qwen4, dann mit Qwen3.8 (so bleibt jedes Modell im
+# Block geladen), dann Bewertung beider, dann werden die Docker-Abbilder des Blocks
+# geloescht (etwa 3,4 GB je Aufgabe, gemessen in der Probe 05.12.2026). Abwechselnde
+# Bloecke halten den Vergleich gepaart, auch wenn der Lauf vor dem Ende pausiert.
+#
+# GPU-Tor wie in scripts/ollama/nacht_qwen4.sh: vor jeder Aufgabe pruefen, im Lauf jede
+# Minute ohne GPU-Auslastung. Schliesst es, wird die Aufgabe abgebrochen (nur sie geht
+# verloren), die Bench-Instanz gestoppt und die Aufgabe nach dem Oeffnen wiederholt.
+# Produktions-Ollama ist waehrend des Laufs aus und kommt bei Ende, Pause oder Abbruch des
+# Skripts zurueck (trap). Nur taskkill /F umgeht den trap; dann von Hand:
+#   docker compose -f ../ollama/compose.bench.yml down; docker start ollama-container
+#   powershell -NoProfile -File D:/ai/CrackAgent/gpu-tor.ps1 freigeben -Von claude-qwen4-agentik
 #
 # Start ohne Fenster per WMI wie in scripts/ollama/README.md, Argument anhaengen.
 set -u
@@ -29,10 +39,12 @@ OUT=../../results/qwen4_probe/agentik
 WOUT=/mnt/d/ai/kv-cache-quantization/results/qwen4_probe/agentik
 WDIR=/mnt/d/ai/kv-cache-quantization/scripts/agentik
 LOG=$OUT/lauf_${LAUF}_$(date +%Y%m%d_%H%M).log
+PAUSE=$OUT/PAUSE
 VON=claude-qwen4-agentik
 TOR=(powershell -NoProfile -File D:/ai/CrackAgent/gpu-tor.ps1)
 BENCH=../ollama/compose.bench.yml
-# Label = Unterverzeichnis; Tags entstehen unten aus den Tags des Nachtlaufs.
+GRENZE=$(awk '/^ *step_limit:/ {print $2}' swe_qwen.yaml)
+# Label = Unterverzeichnis; die Tags legt tags_anlegen aus den Tags des Nachtlaufs an.
 declare -A TAGS=([q4]=qwen4-ud:35b-a3b-swe [q38]=qwen3.8:27b-swe)
 MODELLE=(q4 q38)
 
@@ -40,6 +52,7 @@ log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 tor_offen() { "${TOR[@]}" pruefen -Von "$VON" >/dev/null 2>&1; }
 tor_offen_im_lauf() { "${TOR[@]}" pruefen -Von "$VON" -GpuQuelle keine >/dev/null 2>&1; }
 images() { docker system df --format '{{.Type}} {{.Size}}' 2>/dev/null | head -1; }
+pausiert() { [ -f "$PAUSE" ]; }
 
 bench_an() {
     curl -s -m 3 http://127.0.0.1:11435/api/version >/dev/null && return 0
@@ -70,22 +83,31 @@ tags_anlegen() {
     done
 }
 
-block() {
-    local m=$1 re=$2 tag=${TAGS[$1]}
+# Eine Aufgabe mit einem Modell. Rueckgabe 0 = erledigt oder uebersprungen, 1 = Fehler.
+aufgabe() {
+    local m=$1 id=$2 tag=${TAGS[$1]} grund s redo=""
+    grund=$(python status.py "$OUT/$m" "$id" "$GRENZE"); s=$?
+    [ $s -eq 0 ] && return 0
+    if [ $s -eq 4 ]; then
+        redo=--redo-existing
+        log "WIEDERHOLE $m $id: $grund"
+        # alte Bewertung weg, sonst ueberspringt die Harness die Aufgabe als schon bewertet
+        rm -rf "$OUT/$m"/logs/run_evaluation/agentik-"$m"/*/"$id"
+    fi
     while true; do
         warte_tor
         bench_an || return 1
-        log "START $m ($tag): $re"
         local t0=$(date +%s)
-        # -e statt --: ohne Linux-Shell, sonst wird | im Regex zur Pipe
-        wsl.exe -d Ubuntu -e bash "$WDIR/swe_block.sh" "$tag" "$WOUT/$m" "$re" >>"$LOG" 2>&1 &
+        # -e statt --: ohne Linux-Shell, sonst wird | oder $ im Regex umgedeutet
+        wsl.exe -d Ubuntu -e bash "$WDIR/swe_block.sh" "$tag" "$WOUT/$m" "^${id}\$" $redo >>"$LOG" 2>&1 &
         local pid=$! abgebrochen=0
         while kill -0 "$pid" 2>/dev/null; do
-            sleep 60
+            sleep 20
             if ! tor_offen_im_lauf; then
-                log "Tor im Lauf zu ($("${TOR[@]}" pruefen -Von "$VON" -GpuQuelle keine 2>&1 | tail -1)), breche $m ab"
+                log "Tor im Lauf zu ($("${TOR[@]}" pruefen -Von "$VON" -GpuQuelle keine 2>&1 | tail -1)), breche $m $id ab"
                 wsl.exe -d Ubuntu -- pkill -f mini-extra >/dev/null 2>&1
                 kill "$pid" 2>/dev/null
+                wait "$pid" 2>/dev/null
                 docker stop ollama-bench >/dev/null 2>&1
                 abgebrochen=1
                 break
@@ -93,10 +115,19 @@ block() {
         done
         wait "$pid" 2>/dev/null
         if [ $abgebrochen -eq 0 ]; then
-            log "ENDE $m nach $(( ($(date +%s) - t0) / 60 )) min, Docker-Abbilder: $(images)"
+            log "FERTIG $m $id nach $(( ($(date +%s) - t0) / 60 )) min: $(python status.py "$OUT/$m" "$id" "$GRENZE")"
             return 0
         fi
+        redo=--redo-existing
     done
+}
+
+bewerten() {
+    for m in "${MODELLE[@]}"; do
+        [ -f "$OUT/$m/preds.json" ] || continue
+        wsl.exe -d Ubuntu -e bash "$WDIR/swe_eval.sh" "$WOUT/$m" "agentik-$m" >>"$LOG" 2>&1
+    done
+    log "Bewertet: $(python vergleich.py "$OUT" --kurz 2>&1 | tr '\n' ' ')"
 }
 
 aufraeumen() {
@@ -108,22 +139,33 @@ aufraeumen() {
 }
 
 mapfile -t IDS < <(head -n "$N" "$OUT/instanzen.txt" | tr -d '\r')
-log "Lauf $LAUF: ${#IDS[@]} Aufgaben, Bloecke zu $BLOCK, Docker-Abbilder: $(images)"
+[ -f "$PAUSE" ] && { rm -f "$PAUSE"; log "Pause-Datei entfernt, setze fort"; }
+log "Lauf $LAUF: ${#IDS[@]} Aufgaben, Bloecke zu $BLOCK, Schrittgrenze $GRENZE, Stand: $(python status.py --stand "$OUT" | tr '\n' ' ')"
 "${TOR[@]}" reservieren -Von "$VON" -Grund "Agentik-Test Qwen4 vs Qwen3.8 (ai-stack#206)" -Minuten 900 >>"$LOG" 2>&1
 trap aufraeumen EXIT
 docker stop ollama-container >>"$LOG" 2>&1 && log "Produktions-Ollama gestoppt"
 bench_an || exit 1
 tags_anlegen
 for ((i = 0; i < ${#IDS[@]}; i += BLOCK)); do
-    re="^($(IFS='|'; echo "${IDS[*]:i:BLOCK}"))\$"
-    for m in "${MODELLE[@]}"; do block "$m" "$re"; done
+    blk=("${IDS[@]:i:BLOCK}")
+    for m in "${MODELLE[@]}"; do
+        for id in "${blk[@]}"; do
+            pausiert && break 3
+            aufgabe "$m" "$id" || exit 1
+        done
+    done
+    bewerten
+    for id in "${blk[@]}"; do
+        img=${id//__/_1776_}
+        docker rmi "swebench/sweb.eval.x86_64.${img,,}:latest" >/dev/null 2>&1
+    done
+    log "Block $((i / BLOCK + 1)) fertig, Abbilder geloescht, Docker: $(images)"
 done
-# Produktion zurueck, bevor die Bewertung laeuft: die braucht nur CPU und Docker.
 trap - EXIT
 aufraeumen
-log "Agent fertig, Bewertung beginnt (nur CPU)"
-for m in "${MODELLE[@]}"; do
-    wsl.exe -d Ubuntu -e bash "$WDIR/swe_eval.sh" "$WOUT/$m" "$LAUF-$m" >>"$LOG" 2>&1
-    log "Bewertung $m fertig"
-done
-log "Lauf $LAUF fertig, Docker-Abbilder: $(images)"
+if pausiert; then
+    bewerten
+    log "PAUSIERT. Fortsetzen mit: bash swe_lauf.sh $LAUF"
+else
+    log "Lauf $LAUF fertig. $(python status.py --stand "$OUT" | tr '\n' ' ')"
+fi

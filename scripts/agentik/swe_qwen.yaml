@@ -5,9 +5,11 @@
 # Wie der LiteLLM-Pool local: ollama_chat, think false. Sampling, Kontext und MTP stehen im
 # Modelfile der Test-Tags (swe_lauf.sh), nicht hier.
 agent:
-  # Standard sind 250 Schritte. Lokal kostet ein Schritt Sekunden bis Minuten; 100 begrenzt
-  # die Laufzeit je Aufgabe. Beide Modelle haben dieselbe Grenze.
-  step_limit: 100
+  # Standard von mini-swe-agent, beide Modelle gleich. In der Probe (05.12.2026) mit 100
+  # Schritten liefen beide Modelle bei 2 von 3 Aufgaben in die Grenze, Qwen4 noch mitten im
+  # Debuggen; die Grenze haette das Ergebnis bestimmt, nicht das Modell. Kosten: Qwen4 etwa
+  # 3,3 s, Qwen3.8 etwa 2 s je Schritt.
+  step_limit: 250
 model:
   # Lokale Modelle haben keinen Preis in litellm; ohne das bricht jeder Schritt ab.
   cost_tracking: ignore_errors
