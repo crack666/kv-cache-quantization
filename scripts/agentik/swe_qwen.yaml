@@ -1,0 +1,18 @@
+# Ergaenzung zu swebench.yaml von mini-swe-agent 2.4.6 fuer lokale Modelle ueber Ollama
+# (ai-stack#206). Wird mit "-c swebench.yaml -c swe_qwen.yaml" geladen und rekursiv
+# zusammengefuehrt; der Modellname kommt per -m.
+#
+# Wie der LiteLLM-Pool local: ollama_chat, think false. Sampling, Kontext und MTP stehen im
+# Modelfile der Test-Tags (swe_lauf.sh), nicht hier.
+agent:
+  # Standard sind 250 Schritte. Lokal kostet ein Schritt Sekunden bis Minuten; 100 begrenzt
+  # die Laufzeit je Aufgabe. Beide Modelle haben dieselbe Grenze.
+  step_limit: 100
+model:
+  # Lokale Modelle haben keinen Preis in litellm; ohne das bricht jeder Schritt ab.
+  cost_tracking: ignore_errors
+  model_kwargs:
+    api_base: http://localhost:11435
+    think: false
+    # Sekunden je Anfrage; ein voller 131k-Prefill braucht etwa eine Minute.
+    timeout: 900
