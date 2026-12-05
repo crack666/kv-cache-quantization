@@ -370,7 +370,19 @@ Was daraus folgt, hängt vom Ergebnis ab:
   derselbe Test in der Form des Pools `agent`, also mit Denken und dem Preset dafür.
 - **Vorsprung für Qwen4:** Dann bleibt offen, ob er mit Denken noch wächst.
 
-Ob `think: false` über litellm bei Ollama ankommt, prüfen wir an den ersten Trajektorien.
+**Probe, 05.12.2026 17:50–18:16:** drei Aufgaben je Modell, höchstens 100 Schritte.
+- Beide Modelle lösen `astropy-14508`: Qwen4 nach 42 Schritten, Qwen3.8 nach 25.
+- An `django-11734` und `pylint-7080` laufen beide in die Grenze und geben einen leeren
+  Patch ab. Qwen4 debuggte bei Schritt 100 noch zielgerichtet.
+- Ein Schritt kostet bei Qwen4 etwa 3,3 s, bei Qwen3.8 etwa 2 s. Qwen4 ist pro Schritt
+  also langsamer, obwohl es nur 3B aktive Parameter hat.
+- Die Grenze hätte das Ergebnis bestimmt, nicht das Modell. Der Hauptlauf nutzt deshalb
+  den Standard von mini-swe-agent, 250 Schritte. Die beiden Aufgaben, die an der Grenze
+  scheiterten, wiederholt er.
+- `think: false` kommt an: Keine Antwort enthält einen Denkteil (`reasoning_content` oder
+  `<think>`).
+- Jedes Docker-Abbild braucht etwa 3,4 GB eigenen Platz, 4,0 bis 4,2 GB samt gemeinsamer
+  Schichten.
 
 ## 6. Abgleich mit der Masterarbeit: wo liegt der Sweet Spot?
 

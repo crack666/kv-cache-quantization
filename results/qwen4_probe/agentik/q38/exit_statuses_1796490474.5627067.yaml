@@ -1,0 +1,6 @@
+instances_by_exit_status:
+    LimitsExceeded:
+    - django__django-11734
+    - pylint-dev__pylint-7080
+    Submitted:
+    - astropy__astropy-14508
