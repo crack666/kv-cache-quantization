@@ -383,8 +383,8 @@ neu. Experten sind auch keine Fachgebiete wie „Coding“; die Literatur findet
 Spezialisierung nach Domäne, eher nach Syntax oder feinen Teilaufgaben
 ([Mixtral](https://arxiv.org/pdf/2401.04088), [Herbst et al. 2026](https://arxiv.org/html/2604.02178v1)).
 Über einen Text hinweg kommen in jeder Schicht viele Experten dran. Passt alles auf die
-Karte, ist „alles im VRAM“ die schnellste Anordnung. Ollama hat keinen Schalter, das
-bewusst anders zu machen: Der PR für `num_cpu_moe` ([ollama#16688](https://github.com/ollama/ollama/pull/16688))
+Karte, ist „alles im VRAM“ die schnellste Anordnung. Ollama hat keinen eigenen Schalter,
+das bewusst anders zu machen (die Umgebungsvariablen von llama.cpp reicht es durch, § 7.1): Der PR für `num_cpu_moe` ([ollama#16688](https://github.com/ollama/ollama/pull/16688))
 wurde am 29.06.2026 ohne Merge geschlossen, das Issue
 ([ollama#11772](https://github.com/ollama/ollama/issues/11772)) ist offen (beides geprüft
 05.12.2026 per `gh`). Passt ein Modell nicht, lagert Ollama laut Sekundärquellen zuerst
@@ -421,10 +421,83 @@ Karte. Lohnen würde es sich für frei werdenden VRAM, also für einen der folge
   10,4 GiB groß
 - Embedder und Chatmodell gleichzeitig
 
-Gemessen ist davon nichts. Ein Test mit `llama-server` aus
-`ghcr.io/ggml-org/llama.cpp:full-cuda13-b12973` (liegt lokal) vergleicht Decode, Prefill
-und VRAM für „alles auf der GPU“, `--cpu-moe`, `--cpu-moe` mit `--moe-cache-mib` und
-`--n-cpu-moe 20`.
+Gemessen ist davon nichts.
+
+### 7.1 Womit testen, womit betreiben (Recherche 05.12.2026)
+
+**Ollama reicht die Schalter vermutlich schon durch.** Ollama ist Open Source (MIT,
+[github.com/ollama/ollama](https://github.com/ollama/ollama)).
+
+- Version 0.40.21 bringt llama.cpp **b12973** mit (Datei `LLAMA_CPP_VERSION` am Tag
+  v0.40.21). Das ist derselbe Stand wie unser WSL-Build.
+- Für jedes Modell startet Ollama einen `llama-server` und übergibt ihm seine gesamte
+  Umgebung (`llm/llama_server.go`, `SetupLlamaServerCommandEnv`: `cmd.Env = os.Environ()`).
+- `--n-cpu-moe` und `--moe-cache-mib` setzt Ollama nicht selbst. Also sollten
+  `LLAMA_ARG_CPU_MOE`, `LLAMA_ARG_N_CPU_MOE`, `LLAMA_ARG_MOE_CACHE_MIB` und
+  `LLAMA_ARG_MOE_CACHE_CPU_SHARE` am Container ankommen. Die Namen stammen aus `--help` von b12973.
+- `LLAMA_ARG_FIT` und `LLAMA_ARG_FIT_TARGET` führt Ollama in `envconfig/config.go` sogar
+  als eigene Einstellungen. `FIT_TARGET` legt fest, wie viel VRAM die automatische
+  Aufteilung frei lässt. Den Platz schafft sie, indem sie Experten auslagert; so kamen
+  beim f16-Lauf die 2,5 GiB in den RAM.
+
+All das ist aus dem Code gelesen, nicht ausprobiert. Zwei Haken:
+- Die Variablen gelten für jedes Modell im Container, auch für `gemma4:26b` (ebenfalls MoE).
+- Ollamas Planer weiß nichts von ihnen.
+
+**Upstream:**
+- [#16688](https://github.com/ollama/ollama/pull/16688) ist geschlossen. Der Maintainer
+  begründete: hardwareabhängig, gehört nicht ins Modelfile oder in die API, sondern müsste
+  automatisch eingestellt werden.
+- [#16146](https://github.com/ollama/ollama/pull/16146) (`OLLAMA_MOE_CPU_LAYERS`) ist seit
+  14.05.2026 offen und baut auf dem ebenfalls offenen
+  [#15988](https://github.com/ollama/ollama/pull/15988) auf.
+
+Einen eigenen Fork müssten wir gegen wöchentliche Releases nachziehen. Solange die
+Umgebungsvariablen genügen, lohnt das nicht.
+
+**Zahlen von dritter Seite** ([computingforgeeks](https://computingforgeeks.com/run-qwen4-35b-a3b-locally/),
+RTX 4090, Q4_K_M, kurze Prompts, vom Autor selbst gemessen):
+
+| Aufteilung | Decode | VRAM |
+|---|---:|---:|
+| alles auf der GPU | 157,9 tok/s | – |
+| `--n-cpu-moe 20` | 32–34 tok/s | 12 747 MiB |
+| `--n-cpu-moe 20` + 6-GiB-Expertencache | 143 tok/s | 18,9 GB |
+
+So erreichen auch die 12-GB-Berichte ihr Ziel. Unsere Karte hängt an PCIe 4.0 x8, ein
+Fehltreffer kostet hier mehr. Laut derselben Quelle lässt `-lzm` (`LLAMA_ARG_LAZY_MODE`)
+die Engram-Tabelle auf der Platte. Der Speicher des Prozesses fiel dort von 14,7 auf 1,3 GiB,
+bei gleichem Decode.
+
+**vLLM** unterstützt Qwen4 seit 04.12.2026 (Image `vllm/vllm-openai:qwen4`,
+[Blog](https://vllm.ai/blog/2026-12-04-qwen4-35b-a3b)). Für uns lohnt es sich derzeit nicht:
+- Die offiziellen Checkpoints sind BF16 (72,7 GB) und FP8 (39,7 GB). Beide sind zu groß für
+  32 GB, einen offiziellen 4-Bit-Checkpoint gibt es nicht.
+- Expert-Offload erwähnt der Blog nicht.
+- Seine Stärke sind viele gleichzeitige Anfragen. Für einen Nutzer war es in obigem Test
+  nicht schneller als llama.cpp.
+
+Interessant wird es erst mit einem 4-Bit-Checkpoint (NVFP4 oder AWQ). Ein Profil `vllm`
+gibt es im ai-stack schon.
+
+**[KTransformers](https://github.com/kvcache-ai/ktransformers)/SGLang** rechnet MoE hybrid
+auf CPU und GPU. Auf Ryzen laufen die AVX-512-Kernel, AMX fehlt. Der Stand ist Vorschau,
+auf Ryzen ist nichts gemessen, und es wäre noch ein Stack. Nicht jetzt.
+
+**Vorschlag:**
+
+1. **Messen** mit `llama-server` aus `ghcr.io/ggml-org/llama.cpp:full-cuda13-b12973`
+   (liegt lokal). Es ist dieselbe Engine wie in Ollama, die Schalter lassen sich je Lauf
+   setzen, und kein Planer redet dazwischen.
+   - Varianten: alles auf der GPU, `--n-cpu-moe 20`, `--cpu-moe` ohne Cache,
+     `--cpu-moe` mit `--moe-cache-mib` 4096 und 8192.
+   - Gemessen werden Decode, Prefill bei 8k und 131k sowie VRAM.
+2. **Bestätigen** mit einem Ollama-Testcontainer auf eigenem Port, dieselben Werte als
+   `LLAMA_ARG_*`. Hält das, braucht die Produktion keinen neuen Stack.
+3. **Betreiben über [llama-swap](https://github.com/mostlygeek/llama-swap)**, aber nur
+   wenn ein Modell Schalter braucht, die den anderen im Container schaden. Dann startet
+   llama-swap je Modell einen `llama-server` mit eigenen Schaltern hinter LiteLLM (mit
+   `ttl`). Kein Ollama-Fork.
 
 ## 8. Offen
 
