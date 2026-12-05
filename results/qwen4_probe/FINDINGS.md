@@ -373,6 +373,25 @@ KV-Quantisierung damit nahezu kostenlos.
 
 ## 7. Offen
 
+- **Gewichte von Qwen4 in 5 oder 6 Bit.** Getestet ist bisher nur UD-Q4_K_XL. „q8_0“ in
+  dieser Datei bezeichnet überall den KV-Cache, nicht die Gewichte. Unsloth liefert jede
+  Stufe in zwei Dateien: das Netz samt aller Experten (GPU) und die Engram-Tabelle (RAM).
+  Größen laut Hugging-Face-Liste, abgerufen 05.12.2026:
+
+  | Variante | Netz (GPU) | Engram (RAM) | Ollama-GPU gerechnet bei 32k / 131k / 262k, KV q8_0 |
+  |---|---:|---:|---|
+  | UD-Q4_K_XL (gemessen) | 23,02 GiB | 10,73 GiB (IQ4_NL) | 25 342 / 27 971 / 31 476 MiB |
+  | UD-Q5_K_XL | 25,93 GiB | 14,31 GiB (Q5_1) | ≈ 28 300 / ≈ 31 000 / passt nicht |
+  | UD-Q6_K | 27,18 GiB | 20,27 GiB (Q8_0) | ≈ 29 600 / passt nicht / passt nicht |
+  | Q8_0 | 35,61 GiB | 20,27 GiB | passt nicht |
+
+  Gerechnet ist mit dem Abstand von Q4_K_XL zwischen Netz und Gesamtbelegung (KV und
+  Rechenpuffer). 131k mit Q5_K_XL ginge nur bei fast leerem Desktop. Weil Qwen4 schon auf
+  kleine Änderungen im Rechenweg mit einer KLD von 0,015 reagiert (Abschnitt 3.3), könnte
+  es auch auf die Gewichts-Quantisierung empfindlicher reagieren als Qwen3.8. Das wäre eine
+  mögliche Erklärung für den knappen Rückstand ohne Denken. Prüfen ließe es sich mit
+  UD-Q5_K_XL (Download 40,2 GiB) in den Benchmarks, gepaart gegen den Q4_K_XL-Lauf.
+
 - Qwen3.8 mit q4_0-KV: die fünf Standard-Benchmarks, gepaart gegen den q8_0-Lauf vom
   05.12., dazu 262k-Durchsatz und Needle für q8_0 und q4_0. Das entscheidet den Sweet Spot
   aus Abschnitt 6.
