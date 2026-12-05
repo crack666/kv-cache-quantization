@@ -371,7 +371,62 @@ KV-Quantisierung damit nahezu kostenlos.
 - Offen bleibt die Frage aus dem Ausblick der Arbeit: Verändert sich die Kurtosis mit der
   Sequenzlänge? Auch hier ist sie nur an 4 096 Token erhoben, betrieben wird bis 262k.
 
-## 7. Offen
+## 7. Experten im RAM statt im VRAM (Recherche 05.12.2026)
+
+**Aufbau von Qwen4** (GGUF-Kopf): 40 MoE-Schichten mit je 256 Experten, davon 8 aktiv,
+dazu ein geteilter Experte. Von 23,0 GiB Netz sind **20,4 GiB Experten**, der Rest
+(Attention, DeltaNet, geteilter Experte, Embeddings) 2,6 GiB. Pro Token liest das Modell
+8 × 40 Expertenblöcke zu je etwa 2 MiB, zusammen rund 650 MiB.
+
+**Warum Ollama alles in den VRAM legt:** Der Router wählt in jeder Schicht für jedes Token
+neu. Experten sind auch keine Fachgebiete wie „Coding“; die Literatur findet kaum
+Spezialisierung nach Domäne, eher nach Syntax oder feinen Teilaufgaben
+([Mixtral](https://arxiv.org/pdf/2401.04088), [Herbst et al. 2026](https://arxiv.org/html/2604.02178v1)).
+Über einen Text hinweg kommen in jeder Schicht viele Experten dran. Passt alles auf die
+Karte, ist „alles im VRAM“ die schnellste Anordnung. Ollama hat keinen Schalter, das
+bewusst anders zu machen: Der PR für `num_cpu_moe` ([ollama#16688](https://github.com/ollama/ollama/pull/16688))
+wurde am 29.06.2026 ohne Merge geschlossen, das Issue
+([ollama#11772](https://github.com/ollama/ollama/issues/11772)) ist offen (beides geprüft
+05.12.2026 per `gh`). Passt ein Modell nicht, lagert Ollama laut Sekundärquellen zuerst
+Experten aus. Dazu passt der f16-Lauf bei 262k: 2,5 GiB Gewichte im RAM, Decode nur
+−7 %, Prefill −33 %.
+
+**llama.cpp kann es, auch unser Stand b12973** (`--help`, geprüft 05.12.2026):
+
+- `--cpu-moe` bzw. `--n-cpu-moe N` legt die Experten (aller bzw. der ersten N Schichten)
+  in den RAM und rechnet sie auf der CPU.
+- `--moe-cache-mib N` hält die häufig gebrauchten davon in einem GPU-Cache.
+- `--moe-cache-cpu-share` legt fest, welcher Anteil der Fehltreffer auf der CPU gerechnet
+  statt hochgeladen wird.
+
+So laufen MoE-Modelle auf 12-GB-Karten. Bei Qwen4 blieben auf der GPU nur 2,6 GiB Netz plus
+KV-Cache. Der Preis ist Tempo:
+
+- Fehlt ein Experte im Cache, wird er über PCIe 4.0 x8 geholt (theoretisch 15,75 GB/s)
+  oder von der CPU gerechnet (Ryzen 9 7950X3D, DDR5-6000, 96 GB).
+- Caches mit LRU treffen in der Literatur bei 15–45 % Cache-Größe 60–88 % der Experten,
+  bessere Vorhersage 85–97 % ([SeqMoE](https://arxiv.org/pdf/2609.12978)).
+- Ein Bericht nennt für eine 5090 67,8 tok/s mit `--cpu-moe` plus Cache gegen 30,8 tok/s
+  ohne Cache (Modell und Aufbau dort anders, zweite Hand:
+  [developersdigest](https://www.developersdigest.tech/blog/llama-cpp-moe-offload-n-cpu-moe-vs-moe-cache-2026)).
+- Für den Prefill lädt llama.cpp die Experten je Micro-Batch auf die GPU (`--op-offload`).
+  Bei 20 GiB je Durchgang würde der Prefill bei langem Kontext zum Engpass. Das ist
+  gerechnet, nicht gemessen.
+
+**Wofür es sich lohnen würde:** nicht für Tempo, denn bei Q4 passt Qwen4 ganz auf die
+Karte. Lohnen würde es sich für frei werdenden VRAM, also für einen der folgenden Zwecke:
+
+- genauere Gewichte (Q5/Q6 mit Experten im RAM)
+- längeren Kontext: Qwen4 kann 1 Mio. Token, und der KV-Cache wäre dabei mit q8_0 nur
+  10,4 GiB groß
+- Embedder und Chatmodell gleichzeitig
+
+Gemessen ist davon nichts. Ein Test mit `llama-server` aus
+`ghcr.io/ggml-org/llama.cpp:full-cuda13-b12973` (liegt lokal) vergleicht Decode, Prefill
+und VRAM für „alles auf der GPU“, `--cpu-moe`, `--cpu-moe` mit `--moe-cache-mib` und
+`--n-cpu-moe 20`.
+
+## 8. Offen
 
 - **Gewichte von Qwen4 in 5 oder 6 Bit.** Getestet ist bisher nur UD-Q4_K_XL. „q8_0“ in
   dieser Datei bezeichnet überall den KV-Cache, nicht die Gewichte. Unsloth liefert jede
