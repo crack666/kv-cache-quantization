@@ -252,6 +252,21 @@ Bei `mgsm_native_cot_de` und `bbh_cot_zeroshot` stand `strict-match` bei 0 (geme
 04.12.2026 an Qwen4, ohne Denken). Der strenge Filter erwartet eine feste Antwortformel,
 die das Chat-Modell ohne Beispiele nicht schreibt. Auswertbar ist dort `flexible-extract`.
 
+Bei MGSM greift aber auch `flexible-extract` daneben, sobald ein Modell LaTeX schreibt.
+Das Muster nimmt die letzte „Zahl“ und zählt `$$` mit, und eine angehängte Kontrollzahl
+gewinnt gegen das fett gesetzte Ergebnis. Am 05.12.2026 kostete das Qwen4 11 Punkte
+(72,4 statt 86,8). `rescore_numeric.py` bewertet die gespeicherten Antworten neu, für
+alle Läufe mit derselben Regel: letztes `\boxed{}`, sonst letzter fetter Ausdruck mit
+Zahl, sonst letzte Zahl. Das Ergebnis landet als zusätzliche Metrik
+`exact_match,boxed-fett-letzte` im JSON, die `compare_evals.py` ohne Weiteres mit paart:
+
+```bash
+python rescore_numeric.py raw/<a>.json raw/<b>.json        # Standard: --task mgsm_native_cot_de
+```
+
+`eval_probe.py --grund` baut den Block neu und verliert dabei die Nachbewertung. Danach
+`rescore_numeric.py` erneut laufen lassen.
+
 ```bash
 export LM_EVAL_CMD="wsl.exe -d Ubuntu -- /home/<user>/.venvs/kvq/bin/lm_eval"
 python bench_ollama.py --model qwen3.8:27b --kv-cache-type q8_0 \
