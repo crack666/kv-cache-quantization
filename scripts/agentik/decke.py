@@ -3,8 +3,10 @@
     python decke.py <agentik-ordner> [--modelle q4 q38] [--anteil 0.95]
 
 Gibt die instance_ids in der Reihenfolge von agentik/instanzen.txt aus, bei denen
-mindestens eines der Modelle mit KontextVoll abbrach (status.py) oder einen Prompt ab 95 %
-von 131 072 Token hatte (auswertung.py, Zeile "Kontext zu 95 % voll"). swe_lauf.sh haupt
+mindestens eines der Modelle mit KontextVoll abbrach oder einen Prompt ab 95 % von
+131 072 Token hatte (auswertung.py, Zeile "Kontext zu 95 % voll"). KontextVoll umfasst auch
+den RepeatedFormatError, wenn die Antworten am Kontextende abgeschnitten wurden
+(auswertung.trajektorie); django-15503 hatte dabei nur 121 087 Token Prompt. swe_lauf.sh haupt
 kontext rechnet genau diese Aufgaben mit beiden Modellen noch einmal mit 262 144 Token,
 dem Kontext des Pools agent.
 """

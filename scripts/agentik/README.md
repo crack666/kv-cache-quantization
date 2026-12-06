@@ -32,7 +32,10 @@ Aufgaben, beide Modelle mit Denken, Einstellungen laut Modellkarten (gelesen 06.
   traf es eine Aufgabe (Qwen4, django-11734, ohnehin an der Schrittgrenze). Mit Denken
   verlor Ollama beim Kürzen einmal die letzte Nutzernachricht und brach mit HTTP 500 ab
   (Qwen3.8, django-11734, 06.12.2026). `status.py` wertet das als `KontextVoll`, endgültig
-  wie die Schrittgrenze.
+  wie die Schrittgrenze. Dreimal passte der Prompt noch, das Denken aber nicht mehr in den
+  Rest: Die Antworten endeten bei genau 131 072 Token ohne Befehl, mini-swe-agent brach mit
+  `RepeatedFormatError` ab (Qwen3.8: django-15503, seaborn-3069, sphinx-9229). Endgültig ist
+  das auch für `status.py`; `auswertung.py` und `decke.py` zählen es als `KontextVoll`.
 
 **Nachträge zum Lauf mit Denken** (Entscheidung des Menschen im Chat, 06.12.2026), beide
 in `agentik_denken/`, je Label ein Unterordner:

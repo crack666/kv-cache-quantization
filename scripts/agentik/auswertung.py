@@ -18,6 +18,12 @@ Groesster Prompt: Ist der Kontext der Test-Tags (131 072) voll, kuerzt Ollama de
 vorn. Im Lauf ohne Denken lagen bei Qwen4 die letzten 11 Aufrufe von django-11734 zwischen
 128 000 und 131 015 Token, also an der Decke. Mit Denken
 waechst der Verlauf schneller, weil fruehere Denkbloecke darin bleiben.
+
+Voller Kontext zeigt sich auf zwei Arten, beide zaehlen als KontextVoll: Ollama antwortet
+mit HTTP 500 (status.exit_art), oder der Prompt passt noch, aber das Denken nicht mehr in den
+Rest. Dann endet jede Antwort mit finish_reason=length bei genau num_ctx Token ohne Befehl,
+und mini-swe-agent bricht mit RepeatedFormatError ab (Qwen3.8 mit Denken: django-15503,
+seaborn-3069, sphinx-9229). gesamt_max ist die groesste Summe aus Prompt und Antwort.
 """
 import argparse
 import json
@@ -32,7 +38,7 @@ NAMEN = {"q4": "Qwen4", "q38": "Qwen3.8", "q4x": "Qwen4 xhigh", "q4k": "Qwen4 26
 KONTEXT = 131072  # num_ctx der Test-Tags (swe_lauf.sh), ohne die 262k-Labels
 
 
-def trajektorie(ordner: Path, iid: str) -> dict | None:
+def trajektorie(ordner: Path, iid: str, kontext: int = KONTEXT) -> dict | None:
     p = ordner / iid / f"{iid}.traj.json"
     if not p.exists():
         return None
@@ -41,10 +47,11 @@ def trajektorie(ordner: Path, iid: str) -> dict | None:
     ts = [m["extra"]["timestamp"] for m in t.get("messages", [])
           if isinstance((m.get("extra") or {}).get("timestamp"), (int, float))]
     # Modellzeit: von der letzten Nicht-Assistant-Nachricht bis zur Antwort.
-    modell, prev, tok, prompt_max = 0.0, None, 0, 0
+    modell, prev, tok, prompt_max, gesamt_max = 0.0, None, 0, 0, 0
     for m in t.get("messages", []):
         usage = (((m.get("extra") or {}).get("response") or {}).get("usage") or {})
         prompt_max = max(prompt_max, usage.get("prompt_tokens") or 0)
+        gesamt_max = max(gesamt_max, (usage.get("prompt_tokens") or 0) + (usage.get("completion_tokens") or 0))
         z = (m.get("extra") or {}).get("timestamp")
         if not isinstance(z, (int, float)):
             continue
@@ -52,13 +59,18 @@ def trajektorie(ordner: Path, iid: str) -> dict | None:
             modell += z - prev[1]
             tok += (((m["extra"].get("response") or {}).get("usage") or {}).get("completion_tokens") or 0)
         prev = (m.get("role"), z)
+    exit_ = exit_art(info)
+    # Formatfehler, weil die Antwort am Kontextende abgeschnitten wurde: auch ein voller Kontext.
+    if exit_ == "RepeatedFormatError" and gesamt_max >= 0.99 * kontext:
+        exit_ = "KontextVoll"
     return {
-        "exit": exit_art(info),
+        "exit": exit_,
         "schritte": (info.get("model_stats") or {}).get("api_calls") or 0,
         "dauer": (max(ts) - min(ts)) if len(ts) > 1 else 0.0,
         "modellzeit": modell,
         "token": tok,
         "prompt_max": prompt_max,
+        "gesamt_max": gesamt_max,
     }
 
 
@@ -87,7 +99,7 @@ def main() -> None:
         b = json.loads((a.ordner / m / f"bericht_{a.run}-{m}.json").read_text(encoding="utf-8"))
         geloest[m] = set(b["resolved_ids"])
         ids = set(b["completed_ids"]) | set(b.get("empty_patch_ids", []))
-        daten[m] = {i: trajektorie(a.ordner / m, i) for i in ids}
+        daten[m] = {i: trajektorie(a.ordner / m, i, a.kontext) for i in ids}
         if a.export:
             aus = {i: {**x, "geloest": i in geloest[m],
                        "dauer": round(x["dauer"], 1), "modellzeit": round(x["modellzeit"], 1)}
