@@ -7,7 +7,8 @@ Exit-Code:
   3  noch nicht gelaufen (kein Eintrag in preds.json)
   4  wiederholen mit --redo-existing; der Grund steht auf stdout:
      - Abbruch durch die Infrastruktur (Verbindung, Timeout, Ollama weg). Das ist kein
-       Fehlversuch des Modells.
+       Fehlversuch des Modells. Ausnahme: Ollamas Fehler bei vollem Kontext gilt als
+       KontextVoll und damit als fertig (siehe KONTEXT_VOLL).
      - LimitsExceeded unter der aktuellen Schrittgrenze, etwa aus der Probe mit 100
        Schritten, wenn der Hauptlauf 250 erlaubt.
 
@@ -21,6 +22,19 @@ import sys
 from pathlib import Path
 
 INFRA = re.compile(r"connection|timeout|unavailable|internalserver|apierror|\b50[023]\b|ratelimit", re.I)
+# Ollama 0.40.21 kuerzt einen vollen Kontext vorn. Faellt dabei die letzte Nutzernachricht
+# weg, antwortet es mit HTTP 500 "no user query found in messages" (Qwen3.8 mit Denken,
+# django-11734 am 06.12.2026: 137 Aufrufe, letzter Prompt 130 462 von 131 072 Token). Das
+# ist kein Infrastrukturfehler, sondern ein voller Kontext: endgueltig wie die
+# Schrittgrenze. Eine Wiederholung wuerde bei Temperatur 1 nur neu wuerfeln.
+KONTEXT_VOLL = re.compile(r"no user query found", re.I)
+
+
+def exit_art(info: dict) -> str:
+    """Exit-Status einer Trajektorie; KontextVoll statt des HTTP-500 von Ollama."""
+    if KONTEXT_VOLL.search(str(info.get("exception_str") or "")):
+        return "KontextVoll"
+    return str(info.get("exit_status"))
 
 
 def traj_info(ordner: Path, iid: str) -> dict | None:
@@ -35,7 +49,7 @@ def traj_info(ordner: Path, iid: str) -> dict | None:
     schritte = (info.get("model_stats") or {}).get("api_calls")
     if not isinstance(schritte, int):
         schritte = sum(1 for m in t.get("messages", []) if m.get("role") == "assistant")
-    return {"exit": str(info.get("exit_status")), "schritte": schritte}
+    return {"exit": exit_art(info), "schritte": schritte}
 
 
 def status(ordner: Path, iid: str, grenze: int) -> tuple[int, str]:

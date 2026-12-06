@@ -22,6 +22,8 @@ import json
 import statistics as st
 from pathlib import Path
 
+from status import exit_art  # KontextVoll statt Ollamas HTTP 500 bei vollem Kontext
+
 MODELLE = {"q4": "Qwen4", "q38": "Qwen3.8"}
 KONTEXT = 131072  # num_ctx der Test-Tags (swe_lauf.sh)
 
@@ -47,7 +49,7 @@ def trajektorie(ordner: Path, iid: str) -> dict | None:
             tok += (((m["extra"].get("response") or {}).get("usage") or {}).get("completion_tokens") or 0)
         prev = (m.get("role"), z)
     return {
-        "exit": str(info.get("exit_status")),
+        "exit": exit_art(info),
         "schritte": (info.get("model_stats") or {}).get("api_calls") or 0,
         "dauer": (max(ts) - min(ts)) if len(ts) > 1 else 0.0,
         "modellzeit": modell,
@@ -89,7 +91,8 @@ def main() -> None:
 
     print("| | " + " | ".join(MODELLE.values()) + " |")
     print("|---|" + "---:|" * len(MODELLE))
-    zeilen = {k: [] for k in ("geloest", "abgegeben, falsch", "an der Grenze", "Dauer gesamt",
+    zeilen = {k: [] for k in ("geloest", "abgegeben, falsch", "an der Grenze", "Kontext voll, Abbruch",
+                              "Dauer gesamt",
                               "Dauer je Aufgabe, Median", "Dauer je geloester Aufgabe",
                               "Schritte je geloester Aufgabe, Median", "Modellzeit-Anteil",
                               "Ausgabe-Token je Modellsekunde", "Ausgabe-Token je Schritt",
@@ -103,6 +106,7 @@ def main() -> None:
         zeilen["abgegeben, falsch"].append(str(sum(1 for i, x in t.items()
                                                    if x["exit"] == "Submitted" and i not in geloest[m])))
         zeilen["an der Grenze"].append(str(sum(1 for x in t.values() if x["exit"] == "LimitsExceeded")))
+        zeilen["Kontext voll, Abbruch"].append(str(sum(1 for x in t.values() if x["exit"] == "KontextVoll")))
         zeilen["Dauer gesamt"].append(f"{dauer / 60:.0f} min")
         zeilen["Dauer je Aufgabe, Median"].append(f"{st.median(x['dauer'] for x in t.values()) / 60:.1f} min")
         zeilen["Dauer je geloester Aufgabe"].append(f"{dauer / 60 / max(len(g), 1):.1f} min")
