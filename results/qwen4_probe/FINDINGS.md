@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B gegen Qwen3.8-27B: KV-Empfindlichkeit, Kurtosis, Durchsatz
 
-**Stand:** 2026-12-06, nach dem Agentik-Hauptlauf · **Branch:** `main` · **Ticket:** ai-stack#206
+**Stand:** 2026-12-06, Agentik-Lauf mit Denken gestartet · **Branch:** `main` · **Ticket:** ai-stack#206
 **Nicht Teil der Masterarbeit.** Diese interne Untersuchung prüft, ob Qwen4 Qwen3.8 in den
 LiteLLM-Pools ablösen kann, und ob die Key-Kurtosis-These der Arbeit auf die neue
 Hybrid-Generation trägt.
@@ -20,9 +20,10 @@ Pool `local` genutzt (Cline, OpenClaw).
 **Nachtrag 06.12.2026: Agentik getestet, auch dort gleichauf (§ 5.2).** Auf 50 Aufgaben aus
 SWE-bench Verified löst Qwen4 36, Qwen3.8 37 (p = 1,0). Ein Vorsprung über 13 Punkte ist
 damit für den Betrieb wie im Pool `local` ausgeschlossen: Q4-Gewichte, ohne Denken. Qwen4
-braucht dafür mehr Schritte und mehr Zeit. Die Entscheidung bleibt. Ungetestet ist noch der
-Betrieb mit Denken wie im Pool `agent`. (Bis 06.12.2026 stand an dieser Stelle: „Getestet
-haben wir das nicht.“)
+braucht dafür mehr Schritte und mehr Zeit. Die Entscheidung bleibt. Derselbe Test mit Denken,
+eingestellt nach den Modellkarten, läuft seit dem 06.12.2026 (§ 5.2). (Bis 06.12.2026 stand
+an dieser Stelle: „Getestet haben wir das nicht.“ Danach stand dort bis zum Start: „Ungetestet
+ist noch der Betrieb mit Denken wie im Pool `agent`.“)
 
 Neu bewertet wird, sobald ein dichtes Qwen4 erscheint. Auf Hugging Face gab es am
 05.12.2026 nur `Qwen4-35B-A3B` und `-FP8`. Die Harness steht dafür bereit
@@ -472,6 +473,36 @@ brauchte rund 5 h samt Bewertung und Download der Abbilder. Die Zahlen kommen au
   - Das GPU-Tor meldete einmal kurz „zu“. Jetzt fragt der Lauf vor einem Abbruch zweimal.
   - `status.py` zählte Nachrichten statt Modellaufrufe. Das hätte nach einer Pause
     Aufgaben wiederholt, die schon an der Grenze waren.
+- **Kontext:** Bei einer Aufgabe war der Kontext von 131k voll (Qwen4, django-11734, ohnehin
+  an der Schrittgrenze). Ihre letzten 11 Aufrufe lagen zwischen 128 000 und 131 015 Token.
+  Ollama kürzt dann den Verlauf vorn. `auswertung.py` zählt das seit dem 06.12.2026.
+
+**Lauf mit Denken, gestartet 06.12.2026** (Entscheidung des Menschen im Chat, 06.12.2026:
+alle 50 Aufgaben noch einmal, Werte aus den Modellkarten). Dieselben 50 Aufgaben, beide
+Modelle, Ergebnisse in `agentik_denken/`. Die Karten von `Qwen/Qwen4-35B-A3B` und
+`Qwen/Qwen3.8-27B` (gelesen 06.12.2026) nennen für das Denken dieselben Werte:
+
+| | Qwen4 (`qwen4-ud:35b-a3b-swe-denken`) | Qwen3.8 (`qwen3.8:27b-swe-denken`) |
+|---|---|---|
+| temperature / top_p / top_k / min_p | 1.0 / 0.95 / 20 / 0 | 1.0 / 0.95 / 20 / 0 |
+| presence / repetition penalty | 0 / 1.0 | 0 / 1.0 |
+| Denkstufe, Standard der Karte | `high` | `xhigh` |
+| frühere Denkblöcke im Verlauf | ja, Standard der Karte | ja, Standard der Karte |
+| Kontext, MTP-Entwürfe | 131k, 4 | 131k, 3 |
+
+- **Gemessen vor dem Start**, Einzelheiten in `scripts/agentik/README.md`:
+  - Qwen3.8 bekommt `xhigh` nur, wenn es ausdrücklich gesetzt ist. Mit `think: true` setzt
+    Ollama keine Anweisung zur Stufe, das entspricht `medium`.
+  - Frühere Denkblöcke kommen in Ollama tatsächlich in den Prompt zurück.
+- **Der Pool `agent` weicht von den Karten ab** (`ai-stack/config/litellm-config.yaml`,
+  gelesen 06.12.2026):
+  - T 0.6 statt 1.0.
+  - Presence 1.5 statt 0. Der Wert kommt aus dem Modelfile des Tags, sofern der Client
+    keinen eigenen schickt.
+  - Keine Denkstufe, also `medium` statt `xhigh`.
+
+  Der Test folgt den Karten, nicht dem Pool. Ob der Pool angeglichen wird, ist eine eigene
+  Entscheidung.
 
 ## 6. Abgleich mit der Masterarbeit: wo liegt der Sweet Spot?
 
@@ -693,14 +724,13 @@ Seit der Entscheidung vom 05.12.2026 (siehe Kopf) wartet keiner dieser Punkte me
 Arbeit. Der Punkt q4_0-KV für Qwen3.8 (§ 6) bleibt als Hebel für die Produktion bestehen,
 unabhängig von Qwen4.
 
-- **Agentik mit Denken (Pool `agent`), Entscheidung des Menschen offen.** Nach der Regel aus
-  § 5.2 folgt auf „kein Vorsprung“ derselbe Test mit Denken und dem Preset dafür, bevor
-  Qwen4 als Agent verworfen wird. Dafür braucht `swe_lauf.sh` eine zweite Konfiguration
-  mit `think: true`, Test-Tags mit dem Preset für Denken und einen eigenen Ergebnisordner.
-  Das ist eine kleine Änderung. Mit Denken wird jeder Schritt deutlich länger; der Lauf dürfte
-  eher 15 als 5 Stunden brauchen. Die Abbilder müssen noch einmal geladen werden, etwa
-  160 GB. Die Test-Tags `qwen4-ud:35b-a3b-swe` und `qwen3.8:27b-swe` bleiben bis zu dieser
-  Entscheidung im gemeinsamen Modellverzeichnis.
+- **Agentik mit Denken läuft seit dem 06.12.2026** (`swe_lauf.sh haupt denken`, § 5.2). Der
+  Mensch hat am 06.12. entschieden: alle 50 Aufgaben, Werte aus den Modellkarten. Ohne Denken
+  brauchte der Lauf gut 5 Stunden. Mit Denken wird jeder Schritt mehrfach so lang, geschätzt
+  sind 7 bis 15 Stunden. Die Abbilder werden noch einmal geladen, etwa 160 GB, blockweise und
+  danach wieder gelöscht. Die vier Test-Tags (`…-swe` und `…-swe-denken` beider Modelle)
+  bleiben bis zur Auswertung im gemeinsamen Modellverzeichnis. (Bis 06.12.2026 stand hier
+  „Entscheidung des Menschen offen“ und „eher 15 als 5 Stunden“.)
 
 - **Gewichte von Qwen4 in 5 oder 6 Bit.** Getestet ist bisher nur UD-Q4_K_XL. „q8_0“ in
   dieser Datei bezeichnet überall den KV-Cache, nicht die Gewichte. Unsloth liefert jede
