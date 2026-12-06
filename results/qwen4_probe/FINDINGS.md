@@ -503,6 +503,13 @@ Modelle, Ergebnisse in `agentik_denken/`. Die Karten von `Qwen/Qwen4-35B-A3B` un
 
   Der Test folgt den Karten, nicht dem Pool. Ob der Pool angeglichen wird, ist eine eigene
   Entscheidung.
+- **Voller Kontext bricht mit Denken ab** (gemessen 06.12.2026): Qwen3.8 erreichte bei
+  django-11734 nach 137 Aufrufen 130 462 von 131 072 Token. Ollama 0.40.21 kürzte den
+  Verlauf vorn, verlor dabei die letzte Nutzernachricht und antwortete mit HTTP 500
+  „no user query found in messages“. Ohne Denken hatte Qwen4 an derselben Decke
+  weitergearbeitet. Der Abbruch zählt als `KontextVoll`, endgültig wie die Schrittgrenze,
+  und wird nicht wiederholt, weil das bei Temperatur 1 nur neu würfeln würde (Entscheidung
+  des Menschen im Chat, 06.12.2026). Im Pool `agent` liegt die Decke bei 262k.
 
 ## 6. Abgleich mit der Masterarbeit: wo liegt der Sweet Spot?
 
