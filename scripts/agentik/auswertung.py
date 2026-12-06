@@ -1,0 +1,124 @@
+"""Auswertung des Agentik-Tests ueber die Bewertung hinaus: Zeit, Schritte, Abbruchart, Schwierigkeit.
+
+    python auswertung.py <agentik-ordner> [--run agentik] [--export]
+
+Liest je Modell bericht_<run>-<m>.json (geloest oder nicht) und die Trajektorien
+<m>/<id>/<id>.traj.json (gitignored, liegen nur lokal). Die Schwierigkeit kommt aus dem
+Datensatz SWE-bench/SWE-bench_Verified (Feld difficulty); ohne das Paket datasets fehlt
+nur diese Tabelle.
+
+--export schreibt je Modell <m>/aufgaben.json mit Exit-Status, Schritten, Dauer,
+Modellzeit und Ausgabe-Token je Aufgabe. Die Datei steht im Repo, die Trajektorien nicht.
+"""
+import argparse
+import json
+import statistics as st
+from pathlib import Path
+
+MODELLE = {"q4": "Qwen4", "q38": "Qwen3.8"}
+
+
+def trajektorie(ordner: Path, iid: str) -> dict | None:
+    p = ordner / iid / f"{iid}.traj.json"
+    if not p.exists():
+        return None
+    t = json.loads(p.read_text(encoding="utf-8"))
+    info = t.get("info", {})
+    ts = [m["extra"]["timestamp"] for m in t.get("messages", [])
+          if isinstance((m.get("extra") or {}).get("timestamp"), (int, float))]
+    # Modellzeit: von der letzten Nicht-Assistant-Nachricht bis zur Antwort.
+    modell, prev, tok = 0.0, None, 0
+    for m in t.get("messages", []):
+        z = (m.get("extra") or {}).get("timestamp")
+        if not isinstance(z, (int, float)):
+            continue
+        if m.get("role") == "assistant" and prev and prev[0] != "assistant":
+            modell += z - prev[1]
+            tok += (((m["extra"].get("response") or {}).get("usage") or {}).get("completion_tokens") or 0)
+        prev = (m.get("role"), z)
+    return {
+        "exit": str(info.get("exit_status")),
+        "schritte": (info.get("model_stats") or {}).get("api_calls") or 0,
+        "dauer": (max(ts) - min(ts)) if len(ts) > 1 else 0.0,
+        "modellzeit": modell,
+        "token": tok,
+    }
+
+
+def schwierigkeit(ids: set[str]) -> dict[str, str]:
+    try:
+        from datasets import load_dataset
+    except ImportError:
+        return {}
+    ds = load_dataset("SWE-bench/SWE-bench_Verified", split="test")
+    return {r["instance_id"]: r["difficulty"] for r in ds if r["instance_id"] in ids}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("ordner", type=Path)
+    ap.add_argument("--run", default="agentik")
+    ap.add_argument("--export", action="store_true")
+    a = ap.parse_args()
+
+    geloest, daten = {}, {}
+    for m in MODELLE:
+        b = json.loads((a.ordner / m / f"bericht_{a.run}-{m}.json").read_text(encoding="utf-8"))
+        geloest[m] = set(b["resolved_ids"])
+        ids = set(b["completed_ids"]) | set(b.get("empty_patch_ids", []))
+        daten[m] = {i: trajektorie(a.ordner / m, i) for i in ids}
+        if a.export:
+            aus = {i: {**x, "geloest": i in geloest[m],
+                       "dauer": round(x["dauer"], 1), "modellzeit": round(x["modellzeit"], 1)}
+                   for i, x in sorted(daten[m].items()) if x}
+            (a.ordner / m / "aufgaben.json").write_text(
+                json.dumps(aus, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    gepaart = sorted(set(daten["q4"]) & set(daten["q38"]))
+    print(f"Gepaarte Aufgaben: {len(gepaart)}\n")
+
+    print("| | " + " | ".join(MODELLE.values()) + " |")
+    print("|---|" + "---:|" * len(MODELLE))
+    zeilen = {k: [] for k in ("geloest", "abgegeben, falsch", "an der Grenze", "Dauer gesamt",
+                              "Dauer je Aufgabe, Median", "Dauer je geloester Aufgabe",
+                              "Schritte je geloester Aufgabe, Median", "Modellzeit-Anteil",
+                              "Ausgabe-Token je Modellsekunde")}
+    for m in MODELLE:
+        t = {i: daten[m][i] for i in gepaart if daten[m][i]}
+        g = [i for i in gepaart if i in geloest[m]]
+        dauer = sum(x["dauer"] for x in t.values())
+        modell = sum(x["modellzeit"] for x in t.values())
+        zeilen["geloest"].append(f"{len(g)} von {len(gepaart)}")
+        zeilen["abgegeben, falsch"].append(str(sum(1 for i, x in t.items()
+                                                   if x["exit"] == "Submitted" and i not in geloest[m])))
+        zeilen["an der Grenze"].append(str(sum(1 for x in t.values() if x["exit"] == "LimitsExceeded")))
+        zeilen["Dauer gesamt"].append(f"{dauer / 60:.0f} min")
+        zeilen["Dauer je Aufgabe, Median"].append(f"{st.median(x['dauer'] for x in t.values()) / 60:.1f} min")
+        zeilen["Dauer je geloester Aufgabe"].append(f"{dauer / 60 / max(len(g), 1):.1f} min")
+        zeilen["Schritte je geloester Aufgabe, Median"].append(
+            f"{st.median(t[i]['schritte'] for i in g if i in t):.0f}" if g else "-")
+        zeilen["Modellzeit-Anteil"].append(f"{100 * modell / max(dauer, 1):.0f} %")
+        zeilen["Ausgabe-Token je Modellsekunde"].append(
+            f"{sum(x['token'] for x in t.values()) / max(modell, 1):.0f}")
+    for k, v in zeilen.items():
+        print(f"| {k} | " + " | ".join(v) + " |")
+
+    print("\nNur von einem Modell geloest:")
+    for m, anderes in (("q4", "q38"), ("q38", "q4")):
+        nur = sorted(i for i in gepaart if i in geloest[m] and i not in geloest[anderes])
+        print(f"  nur {MODELLE[m]} ({len(nur)}): "
+              + ", ".join(f"{i} ({daten[anderes][i]['exit'] if daten[anderes][i] else '?'} bei {MODELLE[anderes]})"
+                          for i in nur))
+
+    sw = schwierigkeit(set(gepaart))
+    if sw:
+        print("\n| Schwierigkeit | Aufgaben | " + " | ".join(MODELLE.values()) + " |")
+        print("|---|---:|" + "---:|" * len(MODELLE))
+        for stufe in ("<15 min fix", "15 min - 1 hour", "1-4 hours", ">4 hours"):
+            ids = [i for i in gepaart if sw.get(i) == stufe]
+            if ids:
+                print(f"| {stufe} | {len(ids)} | "
+                      + " | ".join(str(sum(1 for i in ids if i in geloest[m])) for m in MODELLE) + " |")
+
+
+if __name__ == "__main__":
+    main()

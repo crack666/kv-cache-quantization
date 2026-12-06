@@ -51,8 +51,11 @@ results/*.csv
 # Einzelwerte stehen im Ergebnis-JSON, nachlesen per eval_probe.py
 results/*/raw/evals/
 # Agentik-Test (SWE-bench): Trajektorien je Aufgabe und Bewertungslogs nur lokal;
-# preds.json (die Patches), Berichte und Exit-Status liegen direkt im Modellordner
+# preds.json (die Patches), Berichte und aufgaben.json (Exit-Status, Schritte, Zeiten je
+# Aufgabe, aus auswertung.py --export) liegen direkt im Modellordner. mini-swe-agent
+# schreibt je Aufruf eine exit_statuses_<zeit>.yaml; deren Inhalt steht in aufgaben.json.
 results/qwen4_probe/agentik/*/*/
+results/qwen4_probe/agentik/*/exit_statuses_*.yaml
 
 # Backups und Umgebungsdateien (.env allein greift nicht bei .env.bak-<datum>)
 *.bak*

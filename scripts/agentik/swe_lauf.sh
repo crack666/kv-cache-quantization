@@ -103,11 +103,16 @@ aufgabe() {
         local pid=$! abgebrochen=0
         while kill -0 "$pid" 2>/dev/null; do
             sleep 20
-            if ! tor_offen_im_lauf; then
+            # Zweimal fragen: am 06.12.2026 meldete das Tor einmal "zu" und gleich danach
+            # "frei"; der Abbruch kostete die laufende Aufgabe.
+            if ! tor_offen_im_lauf && { sleep 5; ! tor_offen_im_lauf; }; then
                 log "Tor im Lauf zu ($("${TOR[@]}" pruefen -Von "$VON" -GpuQuelle keine 2>&1 | tail -1)), breche $m $id ab"
                 wsl.exe -d Ubuntu -- pkill -f mini-extra >/dev/null 2>&1
                 kill "$pid" 2>/dev/null
                 wait "$pid" 2>/dev/null
+                # Der Aufgaben-Container ueberlebt den Agenten (sleep 2h) und haelt sein Abbild
+                # fest, sodass es am Blockende nicht geloescht wird (06.12.2026: django-11292).
+                docker ps -q --filter name=minisweagent- | xargs -r docker rm -f >/dev/null 2>&1
                 docker stop ollama-bench >/dev/null 2>&1
                 abgebrochen=1
                 break

@@ -20,6 +20,7 @@ Bewertet wird gepaart auf denselben Aufgaben.
 | `swe_eval.sh` | WSL: offizielle SWE-bench-Bewertung (nur CPU), inkrementell je run_id |
 | `status.py` | je Aufgabe: fertig, neu oder wiederholen; `--stand` zeigt den Fortschritt |
 | `vergleich.py` | gepaarter Vergleich der Bewertungen, exakter McNemar-Test |
+| `auswertung.py` | Zeit, Schritte, Abbruchart und Schwierigkeit je Modell; `--export` schreibt `aufgaben.json` |
 | `swe_lauf.sh` | Ablauf: Bench-Instanz, Test-Tags, GPU-Tor, Blöcke im Wechsel, Bewertung, Pause |
 
 **Umgebung:** venv `~/.venvs/swe` in WSL mit mini-swe-agent 2.4.6, swebench 5.0.2 und
@@ -74,8 +75,10 @@ GPU-Tor frei, bewertet das Fertige und endet. Im Log steht danach `PAUSIERT`.
   Harness überspringt, was schon bewertet ist.
 
 **Wenn das GPU-Tor schließt** (zum Beispiel wegen eines Spiels): Der Lauf bricht innerhalb
-von 20 Sekunden ab. Nur die laufende Aufgabe geht dabei verloren, sie wird nach dem Öffnen
-wiederholt.
+von 25 Sekunden ab. Er fragt dafür zweimal im Abstand von 5 Sekunden, weil das Tor am
+06.12.2026 einmal kurz „zu“ meldete. Er entfernt auch den Aufgaben-Container, der sonst
+zwei Stunden weiterläuft und das Löschen seines Abbilds verhindert. Nur die laufende
+Aufgabe geht dabei verloren, sie wird nach dem Öffnen wiederholt.
 
 **Nur `taskkill /F` umgeht das Aufräumen.** Dann von Hand nacharbeiten:
 
@@ -96,6 +99,7 @@ powershell -NoProfile -File D:\ai\CrackAgent\gpu-tor.ps1 freigeben -Von claude-q
 ```bash
 python status.py --stand ../../results/qwen4_probe/agentik
 python vergleich.py ../../results/qwen4_probe/agentik
+python auswertung.py ../../results/qwen4_probe/agentik --export   # in ~/.venvs/swe, braucht die Trajektorien
 ```
 
 ## Ergebnisse
@@ -106,7 +110,8 @@ python vergleich.py ../../results/qwen4_probe/agentik
 |---|---|---|
 | `preds.json` | die Patches | ja |
 | `bericht_<run_id>.json` | Bericht der Bewertung, umbenannt, weil der Doppelpunkt im Tag auf NTFS nicht geht | ja |
-| `exit_statuses_*.yaml` | Exit-Status je Aufgabe | ja |
+| `aufgaben.json` | Exit-Status, Schritte, Dauer, Modellzeit, Token, gelöst je Aufgabe | ja |
+| `exit_statuses_*.yaml` | Exit-Status, eine Datei je Aufruf von mini-swe-agent | nein, steht in `aufgaben.json` |
 | `<instance_id>/` | Trajektorien | nein, gitignored |
 | `logs/` | Logs der Bewertung | nein, gitignored |
 
