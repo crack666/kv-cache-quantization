@@ -12,7 +12,8 @@
 # Standard, Qwen4 high, Qwen3.8 xhigh (swe_denken_<modell>.yaml). Fruehere Denkbloecke bleiben
 # im Verlauf (preserve_thinking, Standard beider Karten; Ollama rendert sie, gemessen).
 #
-# Pausieren: Datei results/qwen4_probe/agentik/PAUSE anlegen. Der Lauf beendet die
+# Pausieren: Datei PAUSE im Ausgabeordner anlegen (results/qwen4_probe/agentik bzw.
+# agentik_denken). Der Lauf beendet die
 # laufende Aufgabe, holt die Produktions-Ollama zurueck, gibt das GPU-Tor frei, bewertet
 # das Fertige und endet. Fortsetzen: denselben Befehl noch einmal starten; die Pause-Datei
 # wird dabei entfernt. Fertige Aufgaben stehen in preds.json und werden uebersprungen
