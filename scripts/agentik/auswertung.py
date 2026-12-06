@@ -1,6 +1,7 @@
 """Auswertung des Agentik-Tests ueber die Bewertung hinaus: Zeit, Schritte, Abbruchart, Schwierigkeit.
 
     python auswertung.py <agentik-ordner> [--run agentik] [--export]
+    python auswertung.py ../../results/qwen4_probe/agentik_denken --run denken --export
 
 Liest je Modell bericht_<run>-<m>.json (geloest oder nicht) und die Trajektorien
 <m>/<id>/<id>.traj.json (gitignored, liegen nur lokal). Die Schwierigkeit kommt aus dem
@@ -8,7 +9,13 @@ Datensatz SWE-bench/SWE-bench_Verified (Feld difficulty); ohne das Paket dataset
 nur diese Tabelle.
 
 --export schreibt je Modell <m>/aufgaben.json mit Exit-Status, Schritten, Dauer,
-Modellzeit und Ausgabe-Token je Aufgabe. Die Datei steht im Repo, die Trajektorien nicht.
+Modellzeit, Ausgabe-Token und groesstem Prompt je Aufgabe. Die Datei steht im Repo, die
+Trajektorien nicht.
+
+Groesster Prompt: Ist der Kontext der Test-Tags (131 072) voll, kuerzt Ollama den Verlauf
+vorn. Im Lauf ohne Denken lagen bei Qwen4 die letzten 11 Aufrufe von django-11734 zwischen
+128 000 und 131 015 Token, also an der Decke. Mit Denken
+waechst der Verlauf schneller, weil fruehere Denkbloecke darin bleiben.
 """
 import argparse
 import json
@@ -16,6 +23,7 @@ import statistics as st
 from pathlib import Path
 
 MODELLE = {"q4": "Qwen4", "q38": "Qwen3.8"}
+KONTEXT = 131072  # num_ctx der Test-Tags (swe_lauf.sh)
 
 
 def trajektorie(ordner: Path, iid: str) -> dict | None:
@@ -27,8 +35,10 @@ def trajektorie(ordner: Path, iid: str) -> dict | None:
     ts = [m["extra"]["timestamp"] for m in t.get("messages", [])
           if isinstance((m.get("extra") or {}).get("timestamp"), (int, float))]
     # Modellzeit: von der letzten Nicht-Assistant-Nachricht bis zur Antwort.
-    modell, prev, tok = 0.0, None, 0
+    modell, prev, tok, prompt_max = 0.0, None, 0, 0
     for m in t.get("messages", []):
+        usage = (((m.get("extra") or {}).get("response") or {}).get("usage") or {})
+        prompt_max = max(prompt_max, usage.get("prompt_tokens") or 0)
         z = (m.get("extra") or {}).get("timestamp")
         if not isinstance(z, (int, float)):
             continue
@@ -42,6 +52,7 @@ def trajektorie(ordner: Path, iid: str) -> dict | None:
         "dauer": (max(ts) - min(ts)) if len(ts) > 1 else 0.0,
         "modellzeit": modell,
         "token": tok,
+        "prompt_max": prompt_max,
     }
 
 
@@ -81,7 +92,8 @@ def main() -> None:
     zeilen = {k: [] for k in ("geloest", "abgegeben, falsch", "an der Grenze", "Dauer gesamt",
                               "Dauer je Aufgabe, Median", "Dauer je geloester Aufgabe",
                               "Schritte je geloester Aufgabe, Median", "Modellzeit-Anteil",
-                              "Ausgabe-Token je Modellsekunde")}
+                              "Ausgabe-Token je Modellsekunde", "Ausgabe-Token je Schritt",
+                              "Kontext zu 95 % voll")}
     for m in MODELLE:
         t = {i: daten[m][i] for i in gepaart if daten[m][i]}
         g = [i for i in gepaart if i in geloest[m]]
@@ -99,6 +111,10 @@ def main() -> None:
         zeilen["Modellzeit-Anteil"].append(f"{100 * modell / max(dauer, 1):.0f} %")
         zeilen["Ausgabe-Token je Modellsekunde"].append(
             f"{sum(x['token'] for x in t.values()) / max(modell, 1):.0f}")
+        zeilen["Ausgabe-Token je Schritt"].append(
+            f"{sum(x['token'] for x in t.values()) / max(sum(x['schritte'] for x in t.values()), 1):.0f}")
+        zeilen["Kontext zu 95 % voll"].append(
+            str(sum(1 for x in t.values() if x["prompt_max"] >= 0.95 * KONTEXT)))
     for k, v in zeilen.items():
         print(f"| {k} | " + " | ".join(v) + " |")
 

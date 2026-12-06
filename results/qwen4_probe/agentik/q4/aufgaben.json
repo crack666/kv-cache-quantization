@@ -5,6 +5,7 @@
   "dauer": 157.6,
   "modellzeit": 113.7,
   "token": 15191,
+  "prompt_max": 56491,
   "geloest": false
  },
  "astropy__astropy-14508": {
@@ -13,6 +14,7 @@
   "dauer": 155.4,
   "modellzeit": 140.3,
   "token": 8649,
+  "prompt_max": 28858,
   "geloest": true
  },
  "astropy__astropy-14539": {
@@ -21,6 +23,7 @@
   "dauer": 58.2,
   "modellzeit": 47.4,
   "token": 7183,
+  "prompt_max": 24089,
   "geloest": true
  },
  "astropy__astropy-14995": {
@@ -29,6 +32,7 @@
   "dauer": 48.9,
   "modellzeit": 33.4,
   "token": 4325,
+  "prompt_max": 21932,
   "geloest": true
  },
  "astropy__astropy-7166": {
@@ -37,6 +41,7 @@
   "dauer": 35.7,
   "modellzeit": 28.9,
   "token": 4220,
+  "prompt_max": 10964,
   "geloest": true
  },
  "django__django-11292": {
@@ -45,6 +50,7 @@
   "dauer": 139.6,
   "modellzeit": 119.6,
   "token": 19735,
+  "prompt_max": 38727,
   "geloest": true
  },
  "django__django-11400": {
@@ -53,6 +59,7 @@
   "dauer": 72.0,
   "modellzeit": 50.3,
   "token": 7520,
+  "prompt_max": 19261,
   "geloest": false
  },
  "django__django-11451": {
@@ -61,6 +68,7 @@
   "dauer": 26.7,
   "modellzeit": 15.1,
   "token": 2026,
+  "prompt_max": 9122,
   "geloest": true
  },
  "django__django-11532": {
@@ -69,6 +77,7 @@
   "dauer": 61.4,
   "modellzeit": 47.9,
   "token": 6827,
+  "prompt_max": 20640,
   "geloest": false
  },
  "django__django-11734": {
@@ -77,6 +86,7 @@
   "dauer": 823.7,
   "modellzeit": 673.2,
   "token": 73985,
+  "prompt_max": 131015,
   "geloest": false
  },
  "django__django-12125": {
@@ -85,6 +95,7 @@
   "dauer": 129.6,
   "modellzeit": 109.6,
   "token": 14970,
+  "prompt_max": 31583,
   "geloest": true
  },
  "django__django-12304": {
@@ -93,6 +104,7 @@
   "dauer": 114.7,
   "modellzeit": 99.5,
   "token": 16696,
+  "prompt_max": 28207,
   "geloest": true
  },
  "django__django-12325": {
@@ -101,6 +113,7 @@
   "dauer": 55.5,
   "modellzeit": 40.3,
   "token": 5426,
+  "prompt_max": 16154,
   "geloest": false
  },
  "django__django-13158": {
@@ -109,6 +122,7 @@
   "dauer": 52.5,
   "modellzeit": 35.5,
   "token": 4642,
+  "prompt_max": 18057,
   "geloest": true
  },
  "django__django-13363": {
@@ -117,6 +131,7 @@
   "dauer": 22.3,
   "modellzeit": 17.3,
   "token": 2427,
+  "prompt_max": 9228,
   "geloest": true
  },
  "django__django-13401": {
@@ -125,6 +140,7 @@
   "dauer": 33.0,
   "modellzeit": 23.1,
   "token": 3242,
+  "prompt_max": 10247,
   "geloest": true
  },
  "django__django-13406": {
@@ -133,6 +149,7 @@
   "dauer": 134.7,
   "modellzeit": 98.2,
   "token": 13954,
+  "prompt_max": 35589,
   "geloest": true
  },
  "django__django-13417": {
@@ -141,6 +158,7 @@
   "dauer": 68.1,
   "modellzeit": 50.6,
   "token": 6323,
+  "prompt_max": 23113,
   "geloest": true
  },
  "django__django-13551": {
@@ -149,6 +167,7 @@
   "dauer": 49.8,
   "modellzeit": 36.1,
   "token": 4639,
+  "prompt_max": 18007,
   "geloest": true
  },
  "django__django-13741": {
@@ -157,6 +176,7 @@
   "dauer": 60.2,
   "modellzeit": 37.4,
   "token": 4866,
+  "prompt_max": 14879,
   "geloest": true
  },
  "django__django-14034": {
@@ -165,6 +185,7 @@
   "dauer": 96.9,
   "modellzeit": 80.3,
   "token": 11739,
+  "prompt_max": 29742,
   "geloest": false
  },
  "django__django-14089": {
@@ -173,6 +194,7 @@
   "dauer": 17.2,
   "modellzeit": 13.1,
   "token": 1788,
+  "prompt_max": 5725,
   "geloest": true
  },
  "django__django-14915": {
@@ -181,6 +203,7 @@
   "dauer": 24.0,
   "modellzeit": 16.2,
   "token": 1866,
+  "prompt_max": 6060,
   "geloest": true
  },
  "django__django-15022": {
@@ -189,6 +212,7 @@
   "dauer": 304.5,
   "modellzeit": 169.8,
   "token": 14760,
+  "prompt_max": 87112,
   "geloest": false
  },
  "django__django-15268": {
@@ -197,6 +221,7 @@
   "dauer": 169.5,
   "modellzeit": 148.0,
   "token": 20493,
+  "prompt_max": 48139,
   "geloest": true
  },
  "django__django-15503": {
@@ -205,6 +230,7 @@
   "dauer": 150.2,
   "modellzeit": 123.7,
   "token": 17246,
+  "prompt_max": 41480,
   "geloest": true
  },
  "django__django-16032": {
@@ -213,6 +239,7 @@
   "dauer": 351.9,
   "modellzeit": 159.3,
   "token": 20767,
+  "prompt_max": 49438,
   "geloest": true
  },
  "django__django-16100": {
@@ -221,6 +248,7 @@
   "dauer": 82.9,
   "modellzeit": 39.9,
   "token": 4673,
+  "prompt_max": 14911,
   "geloest": true
  },
  "django__django-16493": {
@@ -229,6 +257,7 @@
   "dauer": 41.1,
   "modellzeit": 28.9,
   "token": 3885,
+  "prompt_max": 14387,
   "geloest": true
  },
  "matplotlib__matplotlib-20859": {
@@ -237,6 +266,7 @@
   "dauer": 47.6,
   "modellzeit": 21.5,
   "token": 2964,
+  "prompt_max": 9819,
   "geloest": true
  },
  "matplotlib__matplotlib-25479": {
@@ -245,6 +275,7 @@
   "dauer": 178.5,
   "modellzeit": 74.3,
   "token": 9247,
+  "prompt_max": 33790,
   "geloest": false
  },
  "mwaskom__seaborn-3069": {
@@ -253,6 +284,7 @@
   "dauer": 348.9,
   "modellzeit": 161.9,
   "token": 22572,
+  "prompt_max": 59272,
   "geloest": false
  },
  "pydata__xarray-3305": {
@@ -261,6 +293,7 @@
   "dauer": 181.5,
   "modellzeit": 131.4,
   "token": 12499,
+  "prompt_max": 44518,
   "geloest": false
  },
  "pydata__xarray-3677": {
@@ -269,6 +302,7 @@
   "dauer": 46.4,
   "modellzeit": 33.3,
   "token": 3964,
+  "prompt_max": 12583,
   "geloest": true
  },
  "pydata__xarray-4687": {
@@ -277,6 +311,7 @@
   "dauer": 163.3,
   "modellzeit": 104.0,
   "token": 14650,
+  "prompt_max": 38959,
   "geloest": false
  },
  "pylint-dev__pylint-7080": {
@@ -285,6 +320,7 @@
   "dauer": 268.7,
   "modellzeit": 178.1,
   "token": 20707,
+  "prompt_max": 59178,
   "geloest": true
  },
  "pytest-dev__pytest-10356": {
@@ -293,6 +329,7 @@
   "dauer": 257.9,
   "modellzeit": 86.8,
   "token": 9887,
+  "prompt_max": 41851,
   "geloest": false
  },
  "pytest-dev__pytest-7571": {
@@ -301,6 +338,7 @@
   "dauer": 56.0,
   "modellzeit": 40.6,
   "token": 5437,
+  "prompt_max": 23571,
   "geloest": true
  },
  "scikit-learn__scikit-learn-13124": {
@@ -309,6 +347,7 @@
   "dauer": 137.8,
   "modellzeit": 106.2,
   "token": 15397,
+  "prompt_max": 45215,
   "geloest": true
  },
  "scikit-learn__scikit-learn-13142": {
@@ -317,6 +356,7 @@
   "dauer": 48.6,
   "modellzeit": 31.0,
   "token": 4271,
+  "prompt_max": 15480,
   "geloest": true
  },
  "scikit-learn__scikit-learn-14141": {
@@ -325,6 +365,7 @@
   "dauer": 18.0,
   "modellzeit": 12.0,
   "token": 1598,
+  "prompt_max": 8272,
   "geloest": true
  },
  "scikit-learn__scikit-learn-25973": {
@@ -333,6 +374,7 @@
   "dauer": 79.9,
   "modellzeit": 54.2,
   "token": 6283,
+  "prompt_max": 27527,
   "geloest": true
  },
  "scikit-learn__scikit-learn-26323": {
@@ -341,6 +383,7 @@
   "dauer": 39.6,
   "modellzeit": 28.5,
   "token": 3662,
+  "prompt_max": 13833,
   "geloest": true
  },
  "sphinx-doc__sphinx-11510": {
@@ -349,6 +392,7 @@
   "dauer": 258.5,
   "modellzeit": 116.4,
   "token": 14818,
+  "prompt_max": 41396,
   "geloest": true
  },
  "sphinx-doc__sphinx-7454": {
@@ -357,6 +401,7 @@
   "dauer": 77.1,
   "modellzeit": 54.8,
   "token": 6623,
+  "prompt_max": 33389,
   "geloest": true
  },
  "sphinx-doc__sphinx-9229": {
@@ -365,6 +410,7 @@
   "dauer": 126.6,
   "modellzeit": 82.6,
   "token": 9958,
+  "prompt_max": 46875,
   "geloest": true
  },
  "sphinx-doc__sphinx-9258": {
@@ -373,6 +419,7 @@
   "dauer": 274.4,
   "modellzeit": 218.3,
   "token": 18778,
+  "prompt_max": 107635,
   "geloest": false
  },
  "sympy__sympy-14711": {
@@ -381,6 +428,7 @@
   "dauer": 427.3,
   "modellzeit": 306.5,
   "token": 42504,
+  "prompt_max": 56665,
   "geloest": false
  },
  "sympy__sympy-16766": {
@@ -389,6 +437,7 @@
   "dauer": 21.2,
   "modellzeit": 15.0,
   "token": 1633,
+  "prompt_max": 7231,
   "geloest": true
  },
  "sympy__sympy-23413": {
@@ -397,6 +446,7 @@
   "dauer": 350.4,
   "modellzeit": 314.4,
   "token": 46327,
+  "prompt_max": 69822,
   "geloest": true
  }
 }
