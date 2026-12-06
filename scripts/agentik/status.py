@@ -29,7 +29,12 @@ def traj_info(ordner: Path, iid: str) -> dict | None:
         return None
     t = json.loads(p.read_text(encoding="utf-8"))
     info = t.get("info", {})
-    schritte = sum(1 for m in t.get("messages", []) if m.get("role") == "assistant")
+    # Die Schrittgrenze zaehlt Modellaufrufe. Assistant-Nachrichten sind weniger, wenn ein
+    # Aufruf einen Formatfehler ergab (django-11734 am 06.12.2026: 250 Aufrufe, 248
+    # Nachrichten); dann galt die Aufgabe faelschlich als "unter der Grenze".
+    schritte = (info.get("model_stats") or {}).get("api_calls")
+    if not isinstance(schritte, int):
+        schritte = sum(1 for m in t.get("messages", []) if m.get("role") == "assistant")
     return {"exit": str(info.get("exit_status")), "schritte": schritte}
 
 
