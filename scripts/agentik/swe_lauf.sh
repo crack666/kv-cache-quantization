@@ -5,6 +5,12 @@
 #
 #   swe_lauf.sh probe    die ersten 3 Aufgaben aus instanzen.txt
 #   swe_lauf.sh haupt    alle 50, in Bloecken zu 10 abwechselnd je Modell
+#   swe_lauf.sh haupt denken    dasselbe mit Denken (Pool agent), eigener Ordner agentik_denken
+#
+# Mit Denken gilt fuer beide Qwens das Preset der Modellkarten (gelesen 06.12.2026): T 1.0,
+# top_p 0.95, top_k 20, min_p 0, presence 0, repetition 1.0. Die Denkstufe ist je Karte der
+# Standard, Qwen4 high, Qwen3.8 xhigh (swe_denken_<modell>.yaml). Fruehere Denkbloecke bleiben
+# im Verlauf (preserve_thinking, Standard beider Karten; Ollama rendert sie, gemessen).
 #
 # Pausieren: Datei results/qwen4_probe/agentik/PAUSE anlegen. Der Lauf beendet die
 # laufende Aufgabe, holt die Produktions-Ollama zurueck, gibt das GPU-Tor frei, bewertet
@@ -30,14 +36,23 @@ set -u
 cd "$(dirname "$0")"
 export MSYS_NO_PATHCONV=1
 LAUF=${1:-probe}
+MODUS=${2:-ohne}
 case $LAUF in
     probe) N=3;  BLOCK=3  ;;
     haupt) N=50; BLOCK=10 ;;
     *) echo "Lauf probe oder haupt"; exit 2 ;;
 esac
-OUT=../../results/qwen4_probe/agentik
-WOUT=/mnt/d/ai/kv-cache-quantization/results/qwen4_probe/agentik
+# Ordner und run_id je Modus; die Aufgabenliste ist fuer beide dieselbe.
+case $MODUS in
+    ohne)   ORDNER=agentik;        RUN=agentik; MINUTEN=900  ;;
+    denken) ORDNER=agentik_denken; RUN=denken;  MINUTEN=1440 ;;
+    *) echo "Modus ohne oder denken"; exit 2 ;;
+esac
+INST=../../results/qwen4_probe/agentik/instanzen.txt
+OUT=../../results/qwen4_probe/$ORDNER
+WOUT=/mnt/d/ai/kv-cache-quantization/results/qwen4_probe/$ORDNER
 WDIR=/mnt/d/ai/kv-cache-quantization/scripts/agentik
+mkdir -p "$OUT"
 LOG=$OUT/lauf_${LAUF}_$(date +%Y%m%d_%H%M).log
 PAUSE=$OUT/PAUSE
 VON=claude-qwen4-agentik
@@ -45,7 +60,11 @@ TOR=(powershell -NoProfile -File D:/ai/CrackAgent/gpu-tor.ps1)
 BENCH=../ollama/compose.bench.yml
 GRENZE=$(awk '/^ *step_limit:/ {print $2}' swe_qwen.yaml)
 # Label = Unterverzeichnis; die Tags legt tags_anlegen aus den Tags des Nachtlaufs an.
-declare -A TAGS=([q4]=qwen4-ud:35b-a3b-swe [q38]=qwen3.8:27b-swe)
+if [ "$MODUS" = denken ]; then
+    declare -A TAGS=([q4]=qwen4-ud:35b-a3b-swe-denken [q38]=qwen3.8:27b-swe-denken)
+else
+    declare -A TAGS=([q4]=qwen4-ud:35b-a3b-swe [q38]=qwen3.8:27b-swe)
+fi
 MODELLE=(q4 q38)
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
@@ -76,6 +95,16 @@ warte_tor() {
 # Test-Tags: Kontext 131k fuer beide; Qwen3.8 erbt Sampling und MTP von der Produktion,
 # Qwen4 bekommt dasselbe Sampling (zugleich Qwens Empfehlung ohne Denken) und behaelt sein MTP.
 tags_anlegen() {
+    if [ "$MODUS" = denken ]; then
+        # Preset fuer Denken laut beiden Modellkarten; Kontext und MTP wie ohne Denken.
+        local p='PARAMETER num_ctx 131072\nPARAMETER temperature 1\nPARAMETER top_p 0.95\nPARAMETER top_k 20\nPARAMETER min_p 0\nPARAMETER presence_penalty 0\nPARAMETER repeat_penalty 1\n'
+        docker exec ollama-bench sh -c "printf 'FROM qwen3.8:27b-ctx256k\n$p' > /tmp/Mf38d && ollama create qwen3.8:27b-swe-denken -f /tmp/Mf38d" >>"$LOG" 2>&1
+        docker exec ollama-bench sh -c "printf 'FROM qwen4-ud:35b-a3b-q4_K_XL\n$p' > /tmp/Mf4d && ollama create qwen4-ud:35b-a3b-swe-denken -f /tmp/Mf4d" >>"$LOG" 2>&1
+        for m in "${MODELLE[@]}"; do
+            log "Tag ${TAGS[$m]}: $(docker exec ollama-bench ollama show "${TAGS[$m]}" --parameters 2>&1 | tr -s ' ' | tr '\n' ';')"
+        done
+        return
+    fi
     docker exec ollama-bench sh -c 'printf "FROM qwen3.8:27b-ctx256k\nPARAMETER num_ctx 131072\n" > /tmp/Mf38 && ollama create qwen3.8:27b-swe -f /tmp/Mf38' >>"$LOG" 2>&1
     docker exec ollama-bench sh -c 'printf "FROM qwen4-ud:35b-a3b-q4_K_XL\nPARAMETER num_ctx 131072\nPARAMETER temperature 0.7\nPARAMETER top_p 0.8\nPARAMETER top_k 20\nPARAMETER min_p 0\nPARAMETER presence_penalty 1.5\n" > /tmp/Mf4 && ollama create qwen4-ud:35b-a3b-swe -f /tmp/Mf4' >>"$LOG" 2>&1
     for m in "${MODELLE[@]}"; do
@@ -85,21 +114,22 @@ tags_anlegen() {
 
 # Eine Aufgabe mit einem Modell. Rueckgabe 0 = erledigt oder uebersprungen, 1 = Fehler.
 aufgabe() {
-    local m=$1 id=$2 tag=${TAGS[$1]} grund s redo=""
+    local m=$1 id=$2 tag=${TAGS[$1]} grund s redo="" cfg=()
+    [ "$MODUS" = denken ] && cfg=(--cfg "swe_denken_$m.yaml")
     grund=$(python status.py "$OUT/$m" "$id" "$GRENZE"); s=$?
     [ $s -eq 0 ] && return 0
     if [ $s -eq 4 ]; then
         redo=--redo-existing
         log "WIEDERHOLE $m $id: $grund"
         # alte Bewertung weg, sonst ueberspringt die Harness die Aufgabe als schon bewertet
-        rm -rf "$OUT/$m"/logs/run_evaluation/agentik-"$m"/*/"$id"
+        rm -rf "$OUT/$m"/logs/run_evaluation/"$RUN-$m"/*/"$id"
     fi
     while true; do
         warte_tor
         bench_an || return 1
         local t0=$(date +%s)
         # -e statt --: ohne Linux-Shell, sonst wird | oder $ im Regex umgedeutet
-        wsl.exe -d Ubuntu -e bash "$WDIR/swe_block.sh" "$tag" "$WOUT/$m" "^${id}\$" $redo >>"$LOG" 2>&1 &
+        wsl.exe -d Ubuntu -e bash "$WDIR/swe_block.sh" "$tag" "$WOUT/$m" "^${id}\$" $redo "${cfg[@]}" >>"$LOG" 2>&1 &
         local pid=$! abgebrochen=0
         while kill -0 "$pid" 2>/dev/null; do
             sleep 20
@@ -130,9 +160,9 @@ aufgabe() {
 bewerten() {
     for m in "${MODELLE[@]}"; do
         [ -f "$OUT/$m/preds.json" ] || continue
-        wsl.exe -d Ubuntu -e bash "$WDIR/swe_eval.sh" "$WOUT/$m" "agentik-$m" >>"$LOG" 2>&1
+        wsl.exe -d Ubuntu -e bash "$WDIR/swe_eval.sh" "$WOUT/$m" "$RUN-$m" >>"$LOG" 2>&1
     done
-    log "Bewertet: $(python vergleich.py "$OUT" --kurz 2>&1 | tr '\n' ' ')"
+    log "Bewertet: $(python vergleich.py "$OUT" --kurz --run "$RUN" 2>&1 | tr '\n' ' ')"
 }
 
 aufraeumen() {
@@ -143,10 +173,10 @@ aufraeumen() {
     "${TOR[@]}" freigeben -Von "$VON" >>"$LOG" 2>&1
 }
 
-mapfile -t IDS < <(head -n "$N" "$OUT/instanzen.txt" | tr -d '\r')
+mapfile -t IDS < <(head -n "$N" "$INST" | tr -d '\r')
 [ -f "$PAUSE" ] && { rm -f "$PAUSE"; log "Pause-Datei entfernt, setze fort"; }
-log "Lauf $LAUF: ${#IDS[@]} Aufgaben, Bloecke zu $BLOCK, Schrittgrenze $GRENZE, Stand: $(python status.py --stand "$OUT" | tr '\n' ' ')"
-"${TOR[@]}" reservieren -Von "$VON" -Grund "Agentik-Test Qwen4 vs Qwen3.8 (ai-stack#206)" -Minuten 900 >>"$LOG" 2>&1
+log "Lauf $LAUF, $MODUS Denken: ${#IDS[@]} Aufgaben, Bloecke zu $BLOCK, Schrittgrenze $GRENZE, Stand: $(python status.py --stand "$OUT" | tr '\n' ' ')"
+"${TOR[@]}" reservieren -Von "$VON" -Grund "Agentik-Test Qwen4 vs Qwen3.8, $MODUS Denken (ai-stack#206)" -Minuten "$MINUTEN" >>"$LOG" 2>&1
 trap aufraeumen EXIT
 docker stop ollama-container >>"$LOG" 2>&1 && log "Produktions-Ollama gestoppt"
 bench_an || exit 1
@@ -170,7 +200,7 @@ trap - EXIT
 aufraeumen
 if pausiert; then
     bewerten
-    log "PAUSIERT. Fortsetzen mit: bash swe_lauf.sh $LAUF"
+    log "PAUSIERT. Fortsetzen mit: bash swe_lauf.sh $LAUF $MODUS"
 else
-    log "Lauf $LAUF fertig. $(python status.py --stand "$OUT" | tr '\n' ' ')"
+    log "Lauf $LAUF $MODUS fertig. $(python status.py --stand "$OUT" | tr '\n' ' ')"
 fi

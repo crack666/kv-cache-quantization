@@ -10,13 +10,35 @@ Modelle laufen in Q4 und so eingestellt wie der LiteLLM-Pool `local`:
 
 Bewertet wird gepaart auf denselben Aufgaben.
 
+**Zweiter Lauf mit Denken** (`swe_lauf.sh haupt denken`, ab 06.12.2026): dieselben 50
+Aufgaben, beide Modelle mit Denken, Einstellungen laut Modellkarten (gelesen 06.12.2026):
+
+| | Qwen4 | Qwen3.8 |
+|---|---|---|
+| Sampling | T 1.0, top_p 0.95, top_k 20, min_p 0, presence 0, repetition 1.0 | dasselbe |
+| Denkstufe (Standard der Karte) | `high` | `xhigh` |
+| frühere Denkblöcke im Verlauf | ja | ja |
+
+- **Denkstufe:** Für Qwen3.8 muss `xhigh` ausdrücklich gesetzt werden
+  (`swe_denken_q38.yaml`). Mit `think: true` setzt Ollama 0.40.21 keine Anweisung zur Stufe,
+  das entspricht `medium` in der Chat-Vorlage der Karte. Gemessen 06.12.2026: ohne Stufe
+  14 Prompt-Token, mit `xhigh` 56. litellm reicht den Wert unverändert durch.
+- **Frühere Denkblöcke** (`preserve_thinking`, Standard beider Karten): mini-swe-agent
+  speichert sie als `reasoning_content`, litellm schickt sie als `thinking` zurück, und beide
+  Ollama-Renderer schreiben sie in den Prompt. Gemessen 06.12.2026: 480 Token Denken in der
+  Vorgeschichte ergaben 480 Prompt-Token mehr, auch nach einer neuen Nutzerfrage.
+- **Kontext:** wie ohne Denken 131 072. Ist er voll, kürzt Ollama den Verlauf vorn. Mit
+  Denken wird das häufiger, `auswertung.py` zählt es („Kontext zu 95 % voll“). Ohne Denken
+  traf es eine Aufgabe (Qwen4, django-11734, ohnehin an der Schrittgrenze).
+
 ## Bestandteile
 
 | Datei | Zweck |
 |---|---|
 | `instanzen.py` | feste Stichprobe aus den 500 Aufgaben (Seed 42) → `results/qwen4_probe/agentik/instanzen.txt` |
 | `swe_qwen.yaml` | Ergänzung zur `swebench.yaml` von mini-swe-agent: Ollama-Endpunkt, `think: false`, 250 Schritte |
-| `swe_block.sh` | WSL: Aufgaben für ein Modell, auf Wunsch neu (`--redo-existing`) |
+| `swe_denken_q4.yaml`, `swe_denken_q38.yaml` | nur im Lauf mit Denken: Denkstufe je Modell, kommt nach `swe_qwen.yaml` |
+| `swe_block.sh` | WSL: Aufgaben für ein Modell, auf Wunsch neu (`--redo-existing`), weitere Konfiguration per `--cfg` |
 | `swe_eval.sh` | WSL: offizielle SWE-bench-Bewertung (nur CPU), inkrementell je run_id |
 | `status.py` | je Aufgabe: fertig, neu oder wiederholen; `--stand` zeigt den Fortschritt |
 | `vergleich.py` | gepaarter Vergleich der Bewertungen, exakter McNemar-Test |
@@ -33,6 +55,8 @@ Modellverzeichnis:
 - `qwen3.8:27b-swe` erbt alles von `qwen3.8:27b-ctx256k`, nur `num_ctx` ist 131072.
 - `qwen4-ud:35b-a3b-swe` bekommt dasselbe Sampling, `num_ctx` 131072 und behält sein
   MTP mit 4 Entwürfen.
+- Mit Denken: `qwen3.8:27b-swe-denken` und `qwen4-ud:35b-a3b-swe-denken`, beide mit dem
+  Preset für Denken und `num_ctx` 131072, MTP wie oben.
 
 ## Start
 
@@ -40,10 +64,11 @@ Modellverzeichnis:
 python instanzen.py --n 50 --out ../../results/qwen4_probe/agentik/instanzen.txt   # einmal, in ~/.venvs/swe
 bash swe_lauf.sh probe    # 3 Aufgaben je Modell, misst Dauer und Abbildgröße
 bash swe_lauf.sh haupt    # alle 50, Blöcke zu 10, abwechselnd je Modell
+bash swe_lauf.sh haupt denken    # dasselbe mit Denken, Ergebnisse in agentik_denken/
 ```
 
 Der Hauptlauf startet ohne Fenster per WMI wie in `scripts/ollama/README.md`, mit
-`swe_lauf.sh haupt` als Befehl.
+`swe_lauf.sh haupt` (oder `swe_lauf.sh haupt denken`) als Befehl.
 
 Pro Block von 10 Aufgaben läuft erst Qwen4 alle zehn, dann Qwen3.8 dieselben zehn. Danach
 werden beide bewertet und die Docker-Abbilder des Blocks gelöscht. Jedes Abbild hat in der
@@ -58,6 +83,8 @@ also etwa 35 GB.
 New-Item D:\ai\kv-cache-quantization\results\qwen4_probe\agentik\PAUSE
 ```
 
+Im Lauf mit Denken liegt die Pause-Datei in `agentik_denken\` statt `agentik\`.
+
 Der Lauf beendet die laufende Aufgabe. Dann holt er die Produktions-Ollama zurück, gibt das
 GPU-Tor frei, bewertet das Fertige und endet. Im Log steht danach `PAUSIERT`.
 
@@ -71,8 +98,8 @@ GPU-Tor frei, bewertet das Fertige und endet. Im Log steht danach `PAUSIERT`.
     Probe mit 100 Schritten.
 
   Ihre alte Bewertung wird dann gelöscht.
-- Die Bewertung läuft je Modell unter einer festen run_id (`agentik-q4`, `agentik-q38`). Die
-  Harness überspringt, was schon bewertet ist.
+- Die Bewertung läuft je Modell unter einer festen run_id (`agentik-q4`, `agentik-q38`, mit
+  Denken `denken-q4`, `denken-q38`). Die Harness überspringt, was schon bewertet ist.
 
 **Wenn das GPU-Tor schließt** (zum Beispiel wegen eines Spiels): Der Lauf bricht innerhalb
 von 25 Sekunden ab. Er fragt dafür zweimal im Abstand von 5 Sekunden, weil das Tor am
@@ -102,15 +129,17 @@ python vergleich.py ../../results/qwen4_probe/agentik
 python auswertung.py ../../results/qwen4_probe/agentik --export   # in ~/.venvs/swe, braucht die Trajektorien
 ```
 
+Für den Lauf mit Denken `agentik_denken` als Ordner und `--run denken` anhängen.
+
 ## Ergebnisse
 
-`results/qwen4_probe/agentik/<q4|q38>/`:
+`results/qwen4_probe/agentik/<q4|q38>/`, mit Denken `results/qwen4_probe/agentik_denken/<q4|q38>/`:
 
 | Datei | Inhalt | Im Repo |
 |---|---|---|
 | `preds.json` | die Patches | ja |
 | `bericht_<run_id>.json` | Bericht der Bewertung, umbenannt, weil der Doppelpunkt im Tag auf NTFS nicht geht | ja |
-| `aufgaben.json` | Exit-Status, Schritte, Dauer, Modellzeit, Token, gelöst je Aufgabe | ja |
+| `aufgaben.json` | Exit-Status, Schritte, Dauer, Modellzeit, Token, größter Prompt, gelöst je Aufgabe | ja |
 | `exit_statuses_*.yaml` | Exit-Status, eine Datei je Aufruf von mini-swe-agent | nein, steht in `aufgaben.json` |
 | `<instance_id>/` | Trajektorien | nein, gitignored |
 | `logs/` | Logs der Bewertung | nein, gitignored |

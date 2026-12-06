@@ -54,8 +54,9 @@ results/*/raw/evals/
 # preds.json (die Patches), Berichte und aufgaben.json (Exit-Status, Schritte, Zeiten je
 # Aufgabe, aus auswertung.py --export) liegen direkt im Modellordner. mini-swe-agent
 # schreibt je Aufruf eine exit_statuses_<zeit>.yaml; deren Inhalt steht in aufgaben.json.
-results/qwen4_probe/agentik/*/*/
-results/qwen4_probe/agentik/*/exit_statuses_*.yaml
+# agentik* deckt auch den Lauf mit Denken (agentik_denken) ab.
+results/qwen4_probe/agentik*/*/*/
+results/qwen4_probe/agentik*/*/exit_statuses_*.yaml
 
 # Backups und Umgebungsdateien (.env allein greift nicht bei .env.bak-<datum>)
 *.bak*

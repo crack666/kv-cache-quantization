@@ -1,0 +1,9 @@
+# Lauf mit Denken, Qwen4 (swe_lauf.sh haupt denken). Kommt nach swe_qwen.yaml und
+# ueberschreibt nur think. Sampling und Kontext stehen im Modelfile des Test-Tags.
+#
+# Denkstufe "high" ist der Standard laut Modellkarte Qwen/Qwen4-35B-A3B (gelesen 06.12.2026);
+# deren Encoder setzt "Reasoning effort is set to <stufe>." vor den Verlauf. In Ollama 0.40.21
+# ergeben think true und think high denselben Prompt (26 Token), xhigh 27 (gemessen 06.12.2026).
+model:
+  model_kwargs:
+    think: high

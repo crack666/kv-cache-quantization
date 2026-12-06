@@ -1,0 +1,10 @@
+# Lauf mit Denken, Qwen3.8 (swe_lauf.sh haupt denken). Kommt nach swe_qwen.yaml und
+# ueberschreibt nur think. Sampling und Kontext stehen im Modelfile des Test-Tags.
+#
+# Denkstufe "xhigh" ist der Standard laut Modellkarte Qwen/Qwen3.8-27B (gelesen 06.12.2026).
+# Muss ausdruecklich gesetzt werden: Mit think true setzt Ollama 0.40.21 keine Anweisung zur
+# Stufe, das entspricht "medium" in der Chat-Vorlage der Karte (gemessen 06.12.2026: 14 Token
+# ohne Stufe, 56 mit xhigh, 44 mit low; litellm reicht den Wert unveraendert durch).
+model:
+  model_kwargs:
+    think: xhigh
