@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B gegen Qwen3.8-27B: KV-Empfindlichkeit, Kurtosis, Durchsatz
 
-**Stand:** 2026-12-05, nach dem Nachtlauf · **Branch:** `main` · **Ticket:** ai-stack#206
+**Stand:** 2026-12-06, nach dem Agentik-Hauptlauf · **Branch:** `main` · **Ticket:** ai-stack#206
 **Nicht Teil der Masterarbeit.** Diese interne Untersuchung prüft, ob Qwen4 Qwen3.8 in den
 LiteLLM-Pools ablösen kann, und ob die Key-Kurtosis-These der Arbeit auf die neue
 Hybrid-Generation trägt.
@@ -15,7 +15,14 @@ bleibt in allen Pools. Begründung:
 **Einschränkung, am selben Abend nachgetragen:** „gleichauf in den Aufgaben“ gilt nur für
 Wissen, Befolgen von Anweisungen und Rechnen. Den Vorsprung, den der Hersteller angibt,
 zeigt er ausschließlich bei Agentik und Coding mit Werkzeugen (§ 5.1). Genau so wird der
-Pool `local` genutzt (Cline, OpenClaw). Getestet haben wir das nicht.
+Pool `local` genutzt (Cline, OpenClaw).
+
+**Nachtrag 06.12.2026: Agentik getestet, auch dort gleichauf (§ 5.2).** Auf 50 Aufgaben aus
+SWE-bench Verified löst Qwen4 36, Qwen3.8 37 (p = 1,0). Ein Vorsprung über 13 Punkte ist
+damit für den Betrieb wie im Pool `local` ausgeschlossen: Q4-Gewichte, ohne Denken. Qwen4
+braucht dafür mehr Schritte und mehr Zeit. Die Entscheidung bleibt. Ungetestet ist noch der
+Betrieb mit Denken wie im Pool `agent`. (Bis 06.12.2026 stand an dieser Stelle: „Getestet
+haben wir das nicht.“)
 
 Neu bewertet wird, sobald ein dichtes Qwen4 erscheint. Auf Hugging Face gab es am
 05.12.2026 nur `Qwen4-35B-A3B` und `-FP8`. Die Harness steht dafür bereit
@@ -68,6 +75,11 @@ Rohdaten: `raw/` (Harness-JSONs, Schema 2.1, Logs unter `raw/logs/`),
    durch: Qwen4 mit f16-KV und mit q8_0-KV unterscheidet sich in keiner Aufgabe. Der
    scheinbare Rückstand von 11 Punkten bei MGSM (Mathe, deutsch) kam aus der
    Antwortextraktion von lm-eval, nicht aus dem Modell.
+5. **Auch als Agent liegen beide gleichauf, ohne Denken** (Abschnitt 5.2). In echten
+   Repositories (SWE-bench Verified, 50 Aufgaben, mini-swe-agent) löst Qwen4 36, Qwen3.8
+   37. Der Hersteller gibt bei Agentik einen Vorsprung von 10 bis 20 Punkten an. Der zeigt
+   sich mit Q4-Gewichten und ohne Denken nicht. Qwen4 braucht je gelöster Aufgabe im Median
+   40 statt 27 Schritte, obwohl jeder einzelne Modellaufruf schneller ist.
 
 ## 2. Durchsatz und Speicher (Ollama 0.40.21, KV q8_0, MTP an)
 
@@ -336,11 +348,12 @@ Agentenbetrieb für Qwen4 sprechen:
 - Der Prefill ist bei 131k um 53 % schneller.
 - Die Antworten sind kürzer.
 
-### 5.2 Agentik-Test: Aufbau und Vorbehalt (läuft seit 05.12.2026)
+### 5.2 Agentik-Test (SWE-bench Verified, 05./06.12.2026)
 
 Echte Repo-Aufgaben aus SWE-bench Verified: 50 feste Aufgaben, Seed 42
 (`agentik/instanzen.txt`). Bearbeitet werden sie mit mini-swe-agent 2.4.6, das per
-Tool-Call ein Bash-Werkzeug aufruft, höchstens 100 Schritte je Aufgabe. Bewertet wird mit
+Tool-Call ein Bash-Werkzeug aufruft. Erlaubt sind höchstens 250 Schritte je Aufgabe, in der
+Probe waren es 100. Bewertet wird mit
 der offiziellen SWE-bench-Harness, gepaart auf denselben Aufgaben. Skripte und Ablauf:
 `scripts/agentik/README.md`.
 
@@ -363,7 +376,7 @@ Sampling-Werte, es gilt also das Modelfile der Test-Tags.
 | Denken | an, Stufe `high` | aus |
 | Preset | für Denken (T 1.0, top_p 0.95, presence 0) | ohne Denken |
 | Gewichte | BF16 | Q4 |
-| Agent | eigene Harnesses, teils bis 150 Runden | mini-swe-agent, 100 Schritte |
+| Agent | eigene Harnesses, teils bis 150 Runden | mini-swe-agent, 250 Schritte |
 
 Was daraus folgt, hängt vom Ergebnis ab:
 - **Kein Vorsprung für Qwen4:** Damit ist er noch nicht widerlegt. Vor dem Verwerfen folgt
@@ -374,7 +387,10 @@ Was daraus folgt, hängt vom Ergebnis ab:
 - Beide Modelle lösen `astropy-14508`: Qwen4 nach 42 Schritten, Qwen3.8 nach 25.
 - An `django-11734` und `pylint-7080` laufen beide in die Grenze und geben einen leeren
   Patch ab. Qwen4 debuggte bei Schritt 100 noch zielgerichtet.
-- Ein Schritt kostet bei Qwen4 etwa 3,3 s, bei Qwen3.8 etwa 2 s. Qwen4 ist pro Schritt
+- **Der folgende Befund hielt im Hauptlauf nicht.** Dort ist Qwen4 pro Modellaufruf
+  schneller als Qwen3.8 (siehe Ergebnis unten). Die Probe zeigte das Gegenteil, und das
+  lag an diesen drei Aufgaben. Die Ursache ist nicht geklärt.
+  Ein Schritt kostet bei Qwen4 etwa 3,3 s, bei Qwen3.8 etwa 2 s. Qwen4 ist pro Schritt
   also langsamer, obwohl es nur 3B aktive Parameter hat. Die Zerlegung über alle 461
   Modellaufrufe stammt aus den Zeitstempeln der Trajektorien; die Befehle selbst brauchen
   bei beiden im Median 0,2–0,3 s:
@@ -406,6 +422,56 @@ Was daraus folgt, hängt vom Ergebnis ab:
   `<think>`).
 - Jedes Docker-Abbild braucht etwa 3,4 GB eigenen Platz, 4,0 bis 4,2 GB samt gemeinsamer
   Schichten.
+
+**Ergebnis Hauptlauf, 06.12.2026 01:37–06:45:** alle 50 Aufgaben, 250 Schritte. Fünf
+Blöcke zu zehn Aufgaben, jedes Modell rechnet einen Block ganz, dann das andere. Der Lauf
+brauchte rund 5 h samt Bewertung und Download der Abbilder. Die Zahlen kommen aus
+`vergleich.py` und `auswertung.py`; die Werte je Aufgabe stehen in
+`agentik/<q4|q38>/aufgaben.json`.
+
+| | Qwen4 | Qwen3.8 |
+|---|---:|---:|
+| gelöst | **36 von 50** | **37 von 50** |
+| abgegeben, aber falsch | 9 | 9 |
+| an der Grenze von 250 Schritten | 5 | 4 |
+| Schritte je gelöster Aufgabe, Median | 40 | 27 |
+| Dauer je Aufgabe, Median | 1,4 min | 0,8 min |
+| Dauer je gelöster Aufgabe (Summe ÷ gelöst) | 3,2 min | 2,5 min |
+| Modellaufrufe gesamt | 3 623 | 2 707 |
+| Modellaufruf, Median / Mittel | 0,8 / 1,3 s | 1,2 / 1,5 s |
+| Ausgabe-Token je Modellsekunde | 125 | 106 |
+| Aufrufe über 5 s (Anteil an der Modellzeit) | 86 (13 %) | 5 (1 %) |
+
+- **Kein Vorsprung.** Nur Qwen4 löst 6 Aufgaben, nur Qwen3.8 7; McNemar exakt p = 1,0.
+  Das exakte 95-%-Intervall für den Unterschied reicht von −16 bis +13 Punkte. Ein
+  Vorsprung wie beim Hersteller (DeepSWE +19,6, andere Aufgaben, mit Denken, BF16) ist für
+  unseren Betrieb damit ausgeschlossen.
+- **Qwen4 ist pro Aufruf schneller, braucht aber mehr Aufrufe.** Es liest mehr und probiert
+  länger, und das kostet mehr Zeit, als die schnelleren Aufrufe sparen. Lange Ausgaben
+  über 5 s schreibt fast nur Qwen4.
+- **Verlauf über die Blöcke:** In den ersten 20 Aufgaben stand es 15 zu 11 für Qwen4, nach
+  40 Aufgaben 27 zu 27. Ein früher Vorsprung bei 20 Aufgaben ist Rauschen. Das ist der
+  Grund für die 50 Aufgaben.
+- **Wie die Aufgaben verloren gehen, auf denen nur einer scheitert:**
+  - Qwen4 scheitert an 7 solchen Aufgaben, davon 4 an der Schrittgrenze.
+  - Qwen3.8 scheitert an 6, davon 4 mit einem abgegebenen, aber falschen Patch.
+
+  Qwen3.8 gibt also eher zu früh ab, Qwen4 sucht eher zu lange. Bei so wenigen Fällen ist
+  das ein Hinweis, kein Befund.
+- **Nach Schwierigkeit** (Feld `difficulty` des Datensatzes):
+
+  | Schwierigkeit | Aufgaben | Qwen4 | Qwen3.8 |
+  |---|---:|---:|---:|
+  | unter 15 min | 22 | 19 | 17 |
+  | 15 min – 1 h | 20 | 13 | 16 |
+  | 1–4 h | 8 | 4 | 4 |
+
+- **Störungen, alle behoben und nachgeholt:**
+  - Ein Abbild kam nicht in den 120 s an, die mini-swe-agent standardmäßig lässt
+    (matplotlib-25479). Jetzt sind es 1 800 s.
+  - Das GPU-Tor meldete einmal kurz „zu“. Jetzt fragt der Lauf vor einem Abbruch zweimal.
+  - `status.py` zählte Nachrichten statt Modellaufrufe. Das hätte nach einer Pause
+    Aufgaben wiederholt, die schon an der Grenze waren.
 
 ## 6. Abgleich mit der Masterarbeit: wo liegt der Sweet Spot?
 
@@ -626,6 +692,15 @@ auf Ryzen ist nichts gemessen, und es wäre noch ein Stack. Nicht jetzt.
 Seit der Entscheidung vom 05.12.2026 (siehe Kopf) wartet keiner dieser Punkte mehr auf
 Arbeit. Der Punkt q4_0-KV für Qwen3.8 (§ 6) bleibt als Hebel für die Produktion bestehen,
 unabhängig von Qwen4.
+
+- **Agentik mit Denken (Pool `agent`), Entscheidung des Menschen offen.** Nach der Regel aus
+  § 5.2 folgt auf „kein Vorsprung“ derselbe Test mit Denken und dem Preset dafür, bevor
+  Qwen4 als Agent verworfen wird. Dafür braucht `swe_lauf.sh` eine zweite Konfiguration
+  mit `think: true`, Test-Tags mit dem Preset für Denken und einen eigenen Ergebnisordner.
+  Das ist eine kleine Änderung. Mit Denken wird jeder Schritt deutlich länger; der Lauf dürfte
+  eher 15 als 5 Stunden brauchen. Die Abbilder müssen noch einmal geladen werden, etwa
+  160 GB. Die Test-Tags `qwen4-ud:35b-a3b-swe` und `qwen3.8:27b-swe` bleiben bis zu dieser
+  Entscheidung im gemeinsamen Modellverzeichnis.
 
 - **Gewichte von Qwen4 in 5 oder 6 Bit.** Getestet ist bisher nur UD-Q4_K_XL. „q8_0“ in
   dieser Datei bezeichnet überall den KV-Cache, nicht die Gewichte. Unsloth liefert jede
