@@ -18,3 +18,7 @@ model:
     think: false
     # Sekunden je Anfrage; ein voller 131k-Prefill braucht etwa eine Minute.
     timeout: 900
+environment:
+  # "docker run" zieht das Abbild beim ersten Start; der Standard von 120 s reichte fuer
+  # matplotlib-25479 nicht (Hauptlauf 06.12.2026, TimeoutExpired ohne einen Schritt).
+  pull_timeout: 1800
