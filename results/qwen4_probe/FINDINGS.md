@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B gegen Qwen3.8-27B: KV-Empfindlichkeit, Kurtosis, Durchsatz
 
-**Stand:** 2026-12-06, Agentik-Lauf mit Denken gestartet · **Branch:** `main` · **Ticket:** ai-stack#206
+**Stand:** 2026-12-06, Agentik mit Denken ausgewertet, Nachträge `xhigh` und 262k laufen · **Branch:** `main` · **Ticket:** ai-stack#206
 **Nicht Teil der Masterarbeit.** Diese interne Untersuchung prüft, ob Qwen4 Qwen3.8 in den
 LiteLLM-Pools ablösen kann, und ob die Key-Kurtosis-These der Arbeit auf die neue
 Hybrid-Generation trägt.
@@ -24,6 +24,14 @@ braucht dafür mehr Schritte und mehr Zeit. Die Entscheidung bleibt. Derselbe Te
 eingestellt nach den Modellkarten, läuft seit dem 06.12.2026 (§ 5.2). (Bis 06.12.2026 stand
 an dieser Stelle: „Getestet haben wir das nicht.“ Danach stand dort bis zum Start: „Ungetestet
 ist noch der Betrieb mit Denken wie im Pool `agent`.“)
+
+**Nachtrag 06.12.2026, abends: Mit Denken liegt Qwen4 vorn, belegt ist der Abstand nicht
+(§ 5.2).** Auf denselben 50 Aufgaben löst Qwen4 44, Qwen3.8 39 (p = 0,18). Qwen4 gewinnt
+durch das Denken 8 Aufgaben und verliert keine (p = 0,008), Qwen3.8 nur 2 netto. Qwen4 ist
+dabei fast dreimal so schnell (129 gegen 347 min). Vier Aufgaben verlor Qwen3.8 am vollen
+Kontext von 131k, drei davon löste nur Qwen4. Im Pool `agent` liegt die Decke bei 262k; der
+Nachtrag dazu läuft in der Nacht, ebenso Qwen4 mit `xhigh`. Ob das Ergebnis die Entscheidung
+vom 05.12. ändert, entscheidet der Mensch nach den Nachträgen.
 
 Neu bewertet wird, sobald ein dichtes Qwen4 erscheint. Auf Hugging Face gab es am
 05.12.2026 nur `Qwen4-35B-A3B` und `-FP8`. Die Harness steht dafür bereit
@@ -81,6 +89,12 @@ Rohdaten: `raw/` (Harness-JSONs, Schema 2.1, Logs unter `raw/logs/`),
    37. Der Hersteller gibt bei Agentik einen Vorsprung von 10 bis 20 Punkten an. Der zeigt
    sich mit Q4-Gewichten und ohne Denken nicht. Qwen4 braucht je gelöster Aufgabe im Median
    40 statt 27 Schritte, obwohl jeder einzelne Modellaufruf schneller ist.
+6. **Mit Denken dreht sich das Bild** (Abschnitt 5.2, Sampling nach den Modellkarten). Qwen4
+   löst 44 statt 36 Aufgaben, Qwen3.8 39 statt 37. Gegeneinander sind 44 zu 39 nicht
+   signifikant (p = 0,18), der Gewinn durch das Denken ist es bei Qwen4 schon (p = 0,008).
+   Qwen4 braucht jetzt weniger Schritte als Qwen3.8 (Median 24 gegen 43) und die Hälfte der
+   Ausgabe-Token je Schritt. Qwen3.8 denkt mit seiner Standardstufe `xhigh` so lang, dass bei
+   vier Aufgaben der Kontext von 131k nicht reichte.
 
 ## 2. Durchsatz und Speicher (Ollama 0.40.21, KV q8_0, MTP an)
 
@@ -510,13 +524,74 @@ Modelle, Ergebnisse in `agentik_denken/`. Die Karten von `Qwen/Qwen4-35B-A3B` un
   weitergearbeitet. Der Abbruch zählt als `KontextVoll`, endgültig wie die Schrittgrenze,
   und wird nicht wiederholt, weil das bei Temperatur 1 nur neu würfeln würde (Entscheidung
   des Menschen im Chat, 06.12.2026). Im Pool `agent` liegt die Decke bei 262k.
+
+  Der volle Kontext zeigt sich auch ein zweites Mal anders: Der Prompt passt noch, das
+  Denken aber nicht mehr in den Rest. Dann endet jede Antwort mit `finish_reason=length` bei
+  genau 131 072 Token ohne Befehl, und mini-swe-agent bricht nach drei solchen Antworten mit
+  `RepeatedFormatError` ab. So endeten bei Qwen3.8 django-15503 (Prompt 121 087 Token,
+  Antworten je rund 10 000), seaborn-3069 und sphinx-9229. `auswertung.py` zählt diese Fälle
+  seit dem 06.12.2026 abends als `KontextVoll`, `decke.py` nimmt sie in den 262k-Nachtrag.
+  (Bis dahin galt nur der HTTP 500 als voller Kontext; django-15503 wäre beim Nachtrag
+  durchgefallen, weil sein Prompt unter der 95-%-Schwelle lag.)
 - **Zwei Nachträge folgen** (Entscheidung des Menschen im Chat, 06.12.2026; `swe_kette.sh`,
   Einzelheiten in `scripts/agentik/README.md`):
   - Qwen4 mit Denkstufe `xhigh` auf allen 50 Aufgaben, gepaart gegen `high`. Nur die
     Fehlschläge zu wiederholen, hätte bei Temperatur 1 schon durch Nachwürfeln Treffer
     gebracht.
   - Beide Modelle mit 262k Kontext wie im Pool `agent`, nur auf den Aufgaben an der
-    131k-Decke. Ein Versuch je Aufgabe, also ein Hinweis, kein Messwert.
+    131k-Decke: django-11734, seaborn-3069, sphinx-9229, django-15503. Ein Versuch je
+    Aufgabe, also ein Hinweis, kein Messwert.
+
+**Ergebnis mit Denken** (Lauf am 06.12.2026 bis 22:24, mit Pausen für ComfyUI-Renders und
+den Umbau der Skripte;
+`agentik_denken/`, Auswertung per `auswertung.py --run denken`):
+
+| | Qwen4 (`high`) | Qwen3.8 (`xhigh`) |
+|---|---:|---:|
+| gelöst | **44 von 50 (88 %)** | **39 von 50 (78 %)** |
+| abgegeben, falsch | 6 | 7 |
+| an der Schrittgrenze | 0 | 0 |
+| Kontext voll, Abbruch | 0 | 4 |
+| Dauer gesamt (Summe der Aufgaben) | 129 min | 347 min |
+| Dauer je Aufgabe, Median | 1,8 min | 4,9 min |
+| Dauer je gelöster Aufgabe | 2,9 min | 8,9 min |
+| Schritte je gelöster Aufgabe, Median | 24 | 43 |
+| Ausgabe-Token je Schritt | 364 | 724 |
+| Ausgabe-Token je Modellsekunde | 121 | 100 |
+
+- **Gegeneinander nicht belegt:** Nur Qwen4 löst 7 Aufgaben, nur Qwen3.8 2; McNemar exakt
+  p = 0,18. Der Abstand von 10 Punkten liegt in der Richtung, die der Hersteller für Agentik
+  angibt, ist mit 50 Aufgaben aber nicht von Zufall zu trennen.
+- **Gegen den eigenen Lauf ohne Denken** (dieselben 50 Aufgaben, gepaart):
+
+  | | ohne Denken | mit Denken | nur mit | nur ohne | p |
+  |---|---:|---:|---:|---:|---:|
+  | Qwen4 | 36 | 44 | 8 | 0 | 0,008 |
+  | Qwen3.8 | 37 | 39 | 9 | 7 | 0,80 |
+
+  Qwen4 profitiert deutlich und verliert durch das Denken keine Aufgabe. Bei Qwen3.8 heben
+  sich Gewinne und Verluste fast auf.
+- **Qwen4 wird mit Denken zielstrebiger:** Je gelöster Aufgabe braucht es im Median 24
+  Schritte statt 40 ohne Denken. Qwen3.8 geht den umgekehrten Weg, 43 statt 27, und schreibt
+  je Schritt doppelt so viele Token wie Qwen4. Zusammen ergibt das fast die dreifache Zeit.
+- **Wie die Aufgaben verloren gehen, auf denen nur einer scheitert:**
+  - Qwen3.8 an 7: 3 am vollen Kontext (django-15503, seaborn-3069, sphinx-9229), 4 mit
+    falschem Patch.
+  - Qwen4 an 2, beide mit falschem Patch (django-11532, pytest-10356).
+
+  Ob die Kontext-Abbrüche mit 262k gelöst würden, zeigt der Nachtrag. Selbst wenn Qwen3.8
+  alle vier löste, stünde es 44 zu 43.
+- **Nach Schwierigkeit:**
+
+  | Schwierigkeit | Aufgaben | Qwen4 | Qwen3.8 |
+  |---|---:|---:|---:|
+  | unter 15 min | 22 | 21 | 18 |
+  | 15 min – 1 h | 20 | 18 | 17 |
+  | 1–4 h | 8 | 5 | 4 |
+
+- **Verlauf über die Blöcke:** nach 20 Aufgaben 16 zu 16, nach 30 25 zu 24, nach 40 34 zu 32,
+  nach 50 44 zu 39. Der Abstand entstand im letzten Block, auch das spricht gegen
+  Überinterpretation.
 
 ## 6. Abgleich mit der Masterarbeit: wo liegt der Sweet Spot?
 
@@ -738,13 +813,15 @@ Seit der Entscheidung vom 05.12.2026 (siehe Kopf) wartet keiner dieser Punkte me
 Arbeit. Der Punkt q4_0-KV für Qwen3.8 (§ 6) bleibt als Hebel für die Produktion bestehen,
 unabhängig von Qwen4.
 
-- **Agentik mit Denken läuft seit dem 06.12.2026** (`swe_lauf.sh haupt denken`, § 5.2). Der
-  Mensch hat am 06.12. entschieden: alle 50 Aufgaben, Werte aus den Modellkarten. Ohne Denken
-  brauchte der Lauf gut 5 Stunden. Mit Denken wird jeder Schritt mehrfach so lang, geschätzt
-  sind 7 bis 15 Stunden. Die Abbilder werden noch einmal geladen, etwa 160 GB, blockweise und
-  danach wieder gelöscht. Die vier Test-Tags (`…-swe` und `…-swe-denken` beider Modelle)
-  bleiben bis zur Auswertung im gemeinsamen Modellverzeichnis. (Bis 06.12.2026 stand hier
-  „Entscheidung des Menschen offen“ und „eher 15 als 5 Stunden“.)
+- **Agentik-Nachträge laufen seit dem 06.12.2026, 22:24** (`swe_kette.sh`, § 5.2): Qwen4
+  mit `xhigh` auf allen 50 Aufgaben, danach beide Modelle mit 262k auf den vier Aufgaben an
+  der Decke. Der Lauf mit Denken selbst ist fertig (§ 5.2). Die Abbilder bleiben seit dem
+  06.12. liegen, gelöscht wird erst unter 60 GB frei auf D:. Die Test-Tags (`…-swe`,
+  `…-swe-denken`, `…-swe-denken-262k`) bleiben bis zur Auswertung im gemeinsamen
+  Modellverzeichnis. Danach entscheidet der Mensch, ob die Entscheidung vom 05.12. bleibt
+  und ob der Pool `agent` an die Karten angeglichen wird. (Bis 06.12.2026, 22:24 stand hier:
+  „Agentik mit Denken läuft seit dem 06.12.2026“, geschätzt 7 bis 15 Stunden, Abbilder
+  „blockweise und danach wieder gelöscht“.)
 
 - **Gewichte von Qwen4 in 5 oder 6 Bit.** Getestet ist bisher nur UD-Q4_K_XL. „q8_0“ in
   dieser Datei bezeichnet überall den KV-Cache, nicht die Gewichte. Unsloth liefert jede

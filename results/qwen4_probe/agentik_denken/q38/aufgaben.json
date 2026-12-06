@@ -1,0 +1,502 @@
+{
+ "astropy__astropy-13398": {
+  "exit": "Submitted",
+  "schritte": 62,
+  "dauer": 603.1,
+  "modellzeit": 360.6,
+  "token": 36653,
+  "prompt_max": 87755,
+  "gesamt_max": 88684,
+  "geloest": true
+ },
+ "astropy__astropy-14508": {
+  "exit": "Submitted",
+  "schritte": 50,
+  "dauer": 298.8,
+  "modellzeit": 262.2,
+  "token": 34671,
+  "prompt_max": 58588,
+  "gesamt_max": 59441,
+  "geloest": true
+ },
+ "astropy__astropy-14539": {
+  "exit": "Submitted",
+  "schritte": 83,
+  "dauer": 636.8,
+  "modellzeit": 602.7,
+  "token": 64377,
+  "prompt_max": 96471,
+  "gesamt_max": 96933,
+  "geloest": true
+ },
+ "astropy__astropy-14995": {
+  "exit": "Submitted",
+  "schritte": 27,
+  "dauer": 120.7,
+  "modellzeit": 100.3,
+  "token": 13259,
+  "prompt_max": 36638,
+  "gesamt_max": 37512,
+  "geloest": true
+ },
+ "astropy__astropy-7166": {
+  "exit": "Submitted",
+  "schritte": 17,
+  "dauer": 128.7,
+  "modellzeit": 118.0,
+  "token": 16540,
+  "prompt_max": 23824,
+  "gesamt_max": 24228,
+  "geloest": true
+ },
+ "django__django-11292": {
+  "exit": "Submitted",
+  "schritte": 55,
+  "dauer": 303.3,
+  "modellzeit": 240.5,
+  "token": 28133,
+  "prompt_max": 55653,
+  "gesamt_max": 56122,
+  "geloest": true
+ },
+ "django__django-11400": {
+  "exit": "Submitted",
+  "schritte": 37,
+  "dauer": 551.4,
+  "modellzeit": 477.1,
+  "token": 57707,
+  "prompt_max": 77522,
+  "gesamt_max": 77950,
+  "geloest": false
+ },
+ "django__django-11451": {
+  "exit": "Submitted",
+  "schritte": 21,
+  "dauer": 71.2,
+  "modellzeit": 58.8,
+  "token": 7777,
+  "prompt_max": 16391,
+  "gesamt_max": 16518,
+  "geloest": false
+ },
+ "django__django-11532": {
+  "exit": "Submitted",
+  "schritte": 29,
+  "dauer": 317.9,
+  "modellzeit": 295.9,
+  "token": 38369,
+  "prompt_max": 55440,
+  "gesamt_max": 56083,
+  "geloest": true
+ },
+ "django__django-11734": {
+  "exit": "KontextVoll",
+  "schritte": 137,
+  "dauer": 835.1,
+  "modellzeit": 766.6,
+  "token": 73401,
+  "prompt_max": 130462,
+  "gesamt_max": 130704,
+  "geloest": false
+ },
+ "django__django-12125": {
+  "exit": "Submitted",
+  "schritte": 49,
+  "dauer": 349.3,
+  "modellzeit": 298.5,
+  "token": 34263,
+  "prompt_max": 57666,
+  "gesamt_max": 58318,
+  "geloest": true
+ },
+ "django__django-12304": {
+  "exit": "Submitted",
+  "schritte": 24,
+  "dauer": 118.1,
+  "modellzeit": 100.2,
+  "token": 13048,
+  "prompt_max": 21157,
+  "gesamt_max": 21552,
+  "geloest": true
+ },
+ "django__django-12325": {
+  "exit": "Submitted",
+  "schritte": 48,
+  "dauer": 191.4,
+  "modellzeit": 163.0,
+  "token": 20384,
+  "prompt_max": 36271,
+  "gesamt_max": 36944,
+  "geloest": false
+ },
+ "django__django-13158": {
+  "exit": "Submitted",
+  "schritte": 61,
+  "dauer": 375.0,
+  "modellzeit": 324.8,
+  "token": 35370,
+  "prompt_max": 58035,
+  "gesamt_max": 59059,
+  "geloest": true
+ },
+ "django__django-13363": {
+  "exit": "Submitted",
+  "schritte": 29,
+  "dauer": 85.6,
+  "modellzeit": 73.1,
+  "token": 9585,
+  "prompt_max": 22225,
+  "gesamt_max": 22909,
+  "geloest": true
+ },
+ "django__django-13401": {
+  "exit": "Submitted",
+  "schritte": 66,
+  "dauer": 778.5,
+  "modellzeit": 465.0,
+  "token": 50874,
+  "prompt_max": 69978,
+  "gesamt_max": 70802,
+  "geloest": false
+ },
+ "django__django-13406": {
+  "exit": "Submitted",
+  "schritte": 62,
+  "dauer": 909.9,
+  "modellzeit": 635.7,
+  "token": 63033,
+  "prompt_max": 92511,
+  "gesamt_max": 92627,
+  "geloest": true
+ },
+ "django__django-13417": {
+  "exit": "Submitted",
+  "schritte": 54,
+  "dauer": 531.0,
+  "modellzeit": 216.1,
+  "token": 25490,
+  "prompt_max": 44331,
+  "gesamt_max": 45208,
+  "geloest": true
+ },
+ "django__django-13551": {
+  "exit": "Submitted",
+  "schritte": 33,
+  "dauer": 1521.8,
+  "modellzeit": 1491.9,
+  "token": 75298,
+  "prompt_max": 92915,
+  "gesamt_max": 93480,
+  "geloest": true
+ },
+ "django__django-13741": {
+  "exit": "Submitted",
+  "schritte": 38,
+  "dauer": 281.5,
+  "modellzeit": 248.9,
+  "token": 31869,
+  "prompt_max": 49665,
+  "gesamt_max": 50295,
+  "geloest": true
+ },
+ "django__django-14034": {
+  "exit": "Submitted",
+  "schritte": 58,
+  "dauer": 429.6,
+  "modellzeit": 386.1,
+  "token": 47259,
+  "prompt_max": 72624,
+  "gesamt_max": 73383,
+  "geloest": true
+ },
+ "django__django-14089": {
+  "exit": "Submitted",
+  "schritte": 12,
+  "dauer": 26.8,
+  "modellzeit": 22.7,
+  "token": 2662,
+  "prompt_max": 8526,
+  "gesamt_max": 8817,
+  "geloest": true
+ },
+ "django__django-14915": {
+  "exit": "Submitted",
+  "schritte": 26,
+  "dauer": 166.7,
+  "modellzeit": 151.3,
+  "token": 18801,
+  "prompt_max": 29251,
+  "gesamt_max": 29971,
+  "geloest": false
+ },
+ "django__django-15022": {
+  "exit": "Submitted",
+  "schritte": 63,
+  "dauer": 536.1,
+  "modellzeit": 491.8,
+  "token": 53874,
+  "prompt_max": 79958,
+  "gesamt_max": 80920,
+  "geloest": true
+ },
+ "django__django-15268": {
+  "exit": "Submitted",
+  "schritte": 38,
+  "dauer": 396.4,
+  "modellzeit": 380.5,
+  "token": 48817,
+  "prompt_max": 74758,
+  "gesamt_max": 75236,
+  "geloest": true
+ },
+ "django__django-15503": {
+  "exit": "KontextVoll",
+  "schritte": 62,
+  "dauer": 1715.6,
+  "modellzeit": 1696.3,
+  "token": 99437,
+  "prompt_max": 121087,
+  "gesamt_max": 131072,
+  "geloest": false
+ },
+ "django__django-16032": {
+  "exit": "Submitted",
+  "schritte": 47,
+  "dauer": 292.2,
+  "modellzeit": 271.8,
+  "token": 30660,
+  "prompt_max": 48240,
+  "gesamt_max": 48736,
+  "geloest": true
+ },
+ "django__django-16100": {
+  "exit": "Submitted",
+  "schritte": 43,
+  "dauer": 207.7,
+  "modellzeit": 173.8,
+  "token": 21428,
+  "prompt_max": 41257,
+  "gesamt_max": 41934,
+  "geloest": true
+ },
+ "django__django-16493": {
+  "exit": "Submitted",
+  "schritte": 26,
+  "dauer": 70.4,
+  "modellzeit": 52.2,
+  "token": 6493,
+  "prompt_max": 16622,
+  "gesamt_max": 16920,
+  "geloest": true
+ },
+ "matplotlib__matplotlib-20859": {
+  "exit": "Submitted",
+  "schritte": 33,
+  "dauer": 148.7,
+  "modellzeit": 101.0,
+  "token": 13193,
+  "prompt_max": 23654,
+  "gesamt_max": 24132,
+  "geloest": false
+ },
+ "matplotlib__matplotlib-25479": {
+  "exit": "Submitted",
+  "schritte": 51,
+  "dauer": 251.5,
+  "modellzeit": 202.5,
+  "token": 26193,
+  "prompt_max": 48231,
+  "gesamt_max": 48697,
+  "geloest": false
+ },
+ "mwaskom__seaborn-3069": {
+  "exit": "KontextVoll",
+  "schritte": 132,
+  "dauer": 1414.2,
+  "modellzeit": 978.6,
+  "token": 83680,
+  "prompt_max": 131055,
+  "gesamt_max": 131072,
+  "geloest": false
+ },
+ "pydata__xarray-3305": {
+  "exit": "Submitted",
+  "schritte": 43,
+  "dauer": 172.9,
+  "modellzeit": 113.6,
+  "token": 14204,
+  "prompt_max": 32816,
+  "gesamt_max": 33358,
+  "geloest": true
+ },
+ "pydata__xarray-3677": {
+  "exit": "Submitted",
+  "schritte": 39,
+  "dauer": 186.9,
+  "modellzeit": 135.4,
+  "token": 17964,
+  "prompt_max": 35378,
+  "gesamt_max": 35970,
+  "geloest": true
+ },
+ "pydata__xarray-4687": {
+  "exit": "Submitted",
+  "schritte": 44,
+  "dauer": 307.7,
+  "modellzeit": 253.8,
+  "token": 32600,
+  "prompt_max": 58768,
+  "gesamt_max": 59178,
+  "geloest": true
+ },
+ "pylint-dev__pylint-7080": {
+  "exit": "Submitted",
+  "schritte": 90,
+  "dauer": 604.8,
+  "modellzeit": 484.7,
+  "token": 45912,
+  "prompt_max": 93483,
+  "gesamt_max": 93977,
+  "geloest": true
+ },
+ "pytest-dev__pytest-10356": {
+  "exit": "Submitted",
+  "schritte": 58,
+  "dauer": 575.3,
+  "modellzeit": 437.5,
+  "token": 49396,
+  "prompt_max": 70411,
+  "gesamt_max": 71143,
+  "geloest": true
+ },
+ "pytest-dev__pytest-7571": {
+  "exit": "Submitted",
+  "schritte": 24,
+  "dauer": 124.0,
+  "modellzeit": 108.4,
+  "token": 14346,
+  "prompt_max": 32331,
+  "gesamt_max": 32867,
+  "geloest": true
+ },
+ "scikit-learn__scikit-learn-13124": {
+  "exit": "Submitted",
+  "schritte": 21,
+  "dauer": 348.7,
+  "modellzeit": 322.1,
+  "token": 37429,
+  "prompt_max": 67265,
+  "gesamt_max": 68302,
+  "geloest": true
+ },
+ "scikit-learn__scikit-learn-13142": {
+  "exit": "Submitted",
+  "schritte": 21,
+  "dauer": 75.9,
+  "modellzeit": 57.2,
+  "token": 7360,
+  "prompt_max": 17293,
+  "gesamt_max": 17379,
+  "geloest": true
+ },
+ "scikit-learn__scikit-learn-14141": {
+  "exit": "Submitted",
+  "schritte": 11,
+  "dauer": 25.4,
+  "modellzeit": 18.9,
+  "token": 2371,
+  "prompt_max": 6895,
+  "gesamt_max": 7037,
+  "geloest": true
+ },
+ "scikit-learn__scikit-learn-25973": {
+  "exit": "Submitted",
+  "schritte": 40,
+  "dauer": 234.0,
+  "modellzeit": 166.2,
+  "token": 22018,
+  "prompt_max": 43493,
+  "gesamt_max": 44274,
+  "geloest": true
+ },
+ "scikit-learn__scikit-learn-26323": {
+  "exit": "Submitted",
+  "schritte": 33,
+  "dauer": 111.7,
+  "modellzeit": 95.3,
+  "token": 9397,
+  "prompt_max": 25049,
+  "gesamt_max": 25716,
+  "geloest": true
+ },
+ "sphinx-doc__sphinx-11510": {
+  "exit": "Submitted",
+  "schritte": 60,
+  "dauer": 523.1,
+  "modellzeit": 269.3,
+  "token": 29939,
+  "prompt_max": 56843,
+  "gesamt_max": 57532,
+  "geloest": true
+ },
+ "sphinx-doc__sphinx-7454": {
+  "exit": "Submitted",
+  "schritte": 74,
+  "dauer": 261.6,
+  "modellzeit": 223.8,
+  "token": 24431,
+  "prompt_max": 54889,
+  "gesamt_max": 55651,
+  "geloest": true
+ },
+ "sphinx-doc__sphinx-9229": {
+  "exit": "KontextVoll",
+  "schritte": 86,
+  "dauer": 1105.4,
+  "modellzeit": 1076.7,
+  "token": 88814,
+  "prompt_max": 131063,
+  "gesamt_max": 131072,
+  "geloest": false
+ },
+ "sphinx-doc__sphinx-9258": {
+  "exit": "Submitted",
+  "schritte": 51,
+  "dauer": 192.2,
+  "modellzeit": 152.8,
+  "token": 18472,
+  "prompt_max": 37399,
+  "gesamt_max": 38044,
+  "geloest": true
+ },
+ "sympy__sympy-14711": {
+  "exit": "Submitted",
+  "schritte": 22,
+  "dauer": 128.1,
+  "modellzeit": 107.8,
+  "token": 13251,
+  "prompt_max": 28612,
+  "gesamt_max": 29058,
+  "geloest": true
+ },
+ "sympy__sympy-16766": {
+  "exit": "Submitted",
+  "schritte": 51,
+  "dauer": 202.3,
+  "modellzeit": 175.2,
+  "token": 22062,
+  "prompt_max": 44663,
+  "gesamt_max": 44948,
+  "geloest": true
+ },
+ "sympy__sympy-23413": {
+  "exit": "Submitted",
+  "schritte": 47,
+  "dauer": 957.3,
+  "modellzeit": 926.0,
+  "token": 95250,
+  "prompt_max": 119949,
+  "gesamt_max": 120906,
+  "geloest": true
+ }
+}
