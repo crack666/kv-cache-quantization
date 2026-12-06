@@ -2,6 +2,8 @@
 
     python auswertung.py <agentik-ordner> [--run agentik] [--export]
     python auswertung.py ../../results/qwen4_probe/agentik_denken --run denken --export
+    python auswertung.py ../../results/qwen4_probe/agentik_denken --run denken --modelle q4x q4
+    python auswertung.py ../../results/qwen4_probe/agentik_denken --run denken --modelle q4k q38k --kontext 262144
 
 Liest je Modell bericht_<run>-<m>.json (geloest oder nicht) und die Trajektorien
 <m>/<id>/<id>.traj.json (gitignored, liegen nur lokal). Die Schwierigkeit kommt aus dem
@@ -24,8 +26,10 @@ from pathlib import Path
 
 from status import exit_art  # KontextVoll statt Ollamas HTTP 500 bei vollem Kontext
 
-MODELLE = {"q4": "Qwen4", "q38": "Qwen3.8"}
-KONTEXT = 131072  # num_ctx der Test-Tags (swe_lauf.sh)
+# Labels = Unterordner (swe_lauf.sh): q4x Qwen4 mit xhigh, q4k/q38k mit 262k.
+NAMEN = {"q4": "Qwen4", "q38": "Qwen3.8", "q4x": "Qwen4 xhigh", "q4k": "Qwen4 262k",
+         "q38k": "Qwen3.8 262k"}
+KONTEXT = 131072  # num_ctx der Test-Tags (swe_lauf.sh), ohne die 262k-Labels
 
 
 def trajektorie(ordner: Path, iid: str) -> dict | None:
@@ -72,10 +76,14 @@ def main() -> None:
     ap.add_argument("ordner", type=Path)
     ap.add_argument("--run", default="agentik")
     ap.add_argument("--export", action="store_true")
+    ap.add_argument("--modelle", nargs=2, default=["q4", "q38"], metavar=("A", "B"))
+    ap.add_argument("--kontext", type=int, default=KONTEXT, help="262144 fuer q4k/q38k")
     a = ap.parse_args()
+    modelle = {m: NAMEN[m] for m in a.modelle}
+    A, B = a.modelle
 
     geloest, daten = {}, {}
-    for m in MODELLE:
+    for m in modelle:
         b = json.loads((a.ordner / m / f"bericht_{a.run}-{m}.json").read_text(encoding="utf-8"))
         geloest[m] = set(b["resolved_ids"])
         ids = set(b["completed_ids"]) | set(b.get("empty_patch_ids", []))
@@ -86,18 +94,18 @@ def main() -> None:
                    for i, x in sorted(daten[m].items()) if x}
             (a.ordner / m / "aufgaben.json").write_text(
                 json.dumps(aus, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    gepaart = sorted(set(daten["q4"]) & set(daten["q38"]))
+    gepaart = sorted(set(daten[A]) & set(daten[B]))
     print(f"Gepaarte Aufgaben: {len(gepaart)}\n")
 
-    print("| | " + " | ".join(MODELLE.values()) + " |")
-    print("|---|" + "---:|" * len(MODELLE))
+    print("| | " + " | ".join(modelle.values()) + " |")
+    print("|---|" + "---:|" * len(modelle))
     zeilen = {k: [] for k in ("geloest", "abgegeben, falsch", "an der Grenze", "Kontext voll, Abbruch",
                               "Dauer gesamt",
                               "Dauer je Aufgabe, Median", "Dauer je geloester Aufgabe",
                               "Schritte je geloester Aufgabe, Median", "Modellzeit-Anteil",
                               "Ausgabe-Token je Modellsekunde", "Ausgabe-Token je Schritt",
                               "Kontext zu 95 % voll")}
-    for m in MODELLE:
+    for m in modelle:
         t = {i: daten[m][i] for i in gepaart if daten[m][i]}
         g = [i for i in gepaart if i in geloest[m]]
         dauer = sum(x["dauer"] for x in t.values())
@@ -118,26 +126,26 @@ def main() -> None:
         zeilen["Ausgabe-Token je Schritt"].append(
             f"{sum(x['token'] for x in t.values()) / max(sum(x['schritte'] for x in t.values()), 1):.0f}")
         zeilen["Kontext zu 95 % voll"].append(
-            str(sum(1 for x in t.values() if x["prompt_max"] >= 0.95 * KONTEXT)))
+            str(sum(1 for x in t.values() if x["prompt_max"] >= 0.95 * a.kontext)))
     for k, v in zeilen.items():
         print(f"| {k} | " + " | ".join(v) + " |")
 
     print("\nNur von einem Modell geloest:")
-    for m, anderes in (("q4", "q38"), ("q38", "q4")):
+    for m, anderes in ((A, B), (B, A)):
         nur = sorted(i for i in gepaart if i in geloest[m] and i not in geloest[anderes])
-        print(f"  nur {MODELLE[m]} ({len(nur)}): "
-              + ", ".join(f"{i} ({daten[anderes][i]['exit'] if daten[anderes][i] else '?'} bei {MODELLE[anderes]})"
+        print(f"  nur {modelle[m]} ({len(nur)}): "
+              + ", ".join(f"{i} ({daten[anderes][i]['exit'] if daten[anderes][i] else '?'} bei {modelle[anderes]})"
                           for i in nur))
 
     sw = schwierigkeit(set(gepaart))
     if sw:
-        print("\n| Schwierigkeit | Aufgaben | " + " | ".join(MODELLE.values()) + " |")
-        print("|---|---:|" + "---:|" * len(MODELLE))
+        print("\n| Schwierigkeit | Aufgaben | " + " | ".join(modelle.values()) + " |")
+        print("|---|---:|" + "---:|" * len(modelle))
         for stufe in ("<15 min fix", "15 min - 1 hour", "1-4 hours", ">4 hours"):
             ids = [i for i in gepaart if sw.get(i) == stufe]
             if ids:
                 print(f"| {stufe} | {len(ids)} | "
-                      + " | ".join(str(sum(1 for i in ids if i in geloest[m])) for m in MODELLE) + " |")
+                      + " | ".join(str(sum(1 for i in ids if i in geloest[m])) for m in modelle) + " |")
 
 
 if __name__ == "__main__":

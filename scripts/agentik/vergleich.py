@@ -4,15 +4,17 @@ Liest bericht_agentik-<modell>.json aus den Modellordnern (geschrieben von swe_e
 vergleicht nur Aufgaben, die beide Modelle abgeschlossen haben und die bewertet sind.
 Signifikanz per exaktem McNemar-Test (zweiseitig, Binomial auf den diskordanten Paaren).
 
-    python vergleich.py <agentik-ordner> [--kurz] [--run agentik]
+    python vergleich.py <agentik-ordner> [--kurz] [--run agentik] [--modelle q4 q38]
+
+--modelle nimmt zwei Labels (Unterordner), etwa q4x q4 fuer Qwen4 xhigh gegen high.
 """
 import json
 import sys
 from math import comb
 from pathlib import Path
 
-MODELLE = ("q4", "q38")
-NAMEN = {"q4": "Qwen4", "q38": "Qwen3.8"}
+NAMEN = {"q4": "Qwen4", "q38": "Qwen3.8", "q4x": "Qwen4 xhigh", "q4k": "Qwen4 262k",
+         "q38k": "Qwen3.8 262k"}
 
 
 def lade(basis: Path, m: str, run: str) -> dict | None:
@@ -33,6 +35,12 @@ def main() -> None:
     basis = Path(sys.argv[1])
     kurz = "--kurz" in sys.argv
     run = sys.argv[sys.argv.index("--run") + 1] if "--run" in sys.argv else "agentik"
+    if "--modelle" in sys.argv:
+        k = sys.argv.index("--modelle")
+        A, B = sys.argv[k + 1:k + 3]
+    else:
+        A, B = "q4", "q38"
+    MODELLE = (A, B)
     berichte = {m: lade(basis, m, run) for m in MODELLE}
     if not all(berichte.values()):
         fehlt = [m for m, b in berichte.items() if not b]
@@ -41,21 +49,22 @@ def main() -> None:
     # bewertet = abgeschlossen (completed) oder leerer Patch (zaehlt als nicht geloest)
     bewertet = {m: set(b.get("completed_ids", [])) | set(b.get("empty_patch_ids", [])) for m, b in berichte.items()}
     geloest = {m: set(b.get("resolved_ids", [])) for m, b in berichte.items()}
-    gemeinsam = sorted(bewertet["q4"] & bewertet["q38"])
+    gemeinsam = sorted(bewertet[A] & bewertet[B])
     n = len(gemeinsam)
-    a4 = sum(i in geloest["q4"] for i in gemeinsam)
-    a38 = sum(i in geloest["q38"] for i in gemeinsam)
-    b = sum(i in geloest["q4"] and i not in geloest["q38"] for i in gemeinsam)
-    c = sum(i in geloest["q38"] and i not in geloest["q4"] for i in gemeinsam)
+    aa = sum(i in geloest[A] for i in gemeinsam)
+    ab = sum(i in geloest[B] for i in gemeinsam)
+    b = sum(i in geloest[A] and i not in geloest[B] for i in gemeinsam)
+    c = sum(i in geloest[B] and i not in geloest[A] for i in gemeinsam)
     p = mcnemar(b, c)
+    na, nb = NAMEN[A], NAMEN[B]
     if kurz:
-        print(f"{n} gepaart: Qwen4 {a4}, Qwen3.8 {a38} geloest; nur Qwen4 {b}, nur Qwen3.8 {c}, p = {p:.3f}")
+        print(f"{n} gepaart: {na} {aa}, {nb} {ab} geloest; nur {na} {b}, nur {nb} {c}, p = {p:.3f}")
         return
     print(f"Gepaarte Aufgaben: {n}")
-    for m, a in (("q4", a4), ("q38", a38)):
+    for m, a in ((A, aa), (B, ab)):
         anteil = f"{100 * a / n:.1f} %" if n else "-"
         print(f"  {NAMEN[m]:8} geloest {a:3} ({anteil})")
-    print(f"  nur Qwen4 geloest: {b}, nur Qwen3.8 geloest: {c}, McNemar exakt p = {p:.3f}")
+    print(f"  nur {na} geloest: {b}, nur {nb} geloest: {c}, McNemar exakt p = {p:.3f}")
     for m in MODELLE:
         r = berichte[m]
         print(f"  {NAMEN[m]:8} leere Patches {len(r.get('empty_patch_ids', []))}, "

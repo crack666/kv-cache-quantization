@@ -510,6 +510,13 @@ Modelle, Ergebnisse in `agentik_denken/`. Die Karten von `Qwen/Qwen4-35B-A3B` un
   weitergearbeitet. Der Abbruch zählt als `KontextVoll`, endgültig wie die Schrittgrenze,
   und wird nicht wiederholt, weil das bei Temperatur 1 nur neu würfeln würde (Entscheidung
   des Menschen im Chat, 06.12.2026). Im Pool `agent` liegt die Decke bei 262k.
+- **Zwei Nachträge folgen** (Entscheidung des Menschen im Chat, 06.12.2026; `swe_kette.sh`,
+  Einzelheiten in `scripts/agentik/README.md`):
+  - Qwen4 mit Denkstufe `xhigh` auf allen 50 Aufgaben, gepaart gegen `high`. Nur die
+    Fehlschläge zu wiederholen, hätte bei Temperatur 1 schon durch Nachwürfeln Treffer
+    gebracht.
+  - Beide Modelle mit 262k Kontext wie im Pool `agent`, nur auf den Aufgaben an der
+    131k-Decke. Ein Versuch je Aufgabe, also ein Hinweis, kein Messwert.
 
 ## 6. Abgleich mit der Masterarbeit: wo liegt der Sweet Spot?
 

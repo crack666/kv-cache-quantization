@@ -29,7 +29,21 @@ Aufgaben, beide Modelle mit Denken, Einstellungen laut Modellkarten (gelesen 06.
   Vorgeschichte ergaben 480 Prompt-Token mehr, auch nach einer neuen Nutzerfrage.
 - **Kontext:** wie ohne Denken 131 072. Ist er voll, kürzt Ollama den Verlauf vorn. Mit
   Denken wird das häufiger, `auswertung.py` zählt es („Kontext zu 95 % voll“). Ohne Denken
-  traf es eine Aufgabe (Qwen4, django-11734, ohnehin an der Schrittgrenze).
+  traf es eine Aufgabe (Qwen4, django-11734, ohnehin an der Schrittgrenze). Mit Denken
+  verlor Ollama beim Kürzen einmal die letzte Nutzernachricht und brach mit HTTP 500 ab
+  (Qwen3.8, django-11734, 06.12.2026). `status.py` wertet das als `KontextVoll`, endgültig
+  wie die Schrittgrenze.
+
+**Nachträge zum Lauf mit Denken** (Entscheidung des Menschen im Chat, 06.12.2026), beide
+in `agentik_denken/`, je Label ein Unterordner:
+- `swe_lauf.sh haupt xhigh`: nur Qwen4, Denkstufe `xhigh` statt `high`, alle 50 Aufgaben
+  (Label `q4x`). Nur auf den Fehlschlägen zu wiederholen, würde bei Temperatur 1 schon durch
+  die Wiederholung manche Aufgabe lösen; der gepaarte Vergleich mit `q4` trennt das.
+- `swe_lauf.sh haupt kontext`: beide Modelle mit 262 144 Token Kontext wie im Pool `agent`,
+  nur auf den Aufgaben, bei denen im Lauf mit Denken ein Modell an der 131k-Decke war
+  (`decke.py`, Labels `q4k`, `q38k`). Ein Versuch je Aufgabe, also ein Hinweis, kein Messwert.
+
+`swe_kette.sh` ruft `denken`, `xhigh` und `kontext` nacheinander auf.
 
 ## Bestandteile
 
@@ -38,11 +52,14 @@ Aufgaben, beide Modelle mit Denken, Einstellungen laut Modellkarten (gelesen 06.
 | `instanzen.py` | feste Stichprobe aus den 500 Aufgaben (Seed 42) → `results/qwen4_probe/agentik/instanzen.txt` |
 | `swe_qwen.yaml` | Ergänzung zur `swebench.yaml` von mini-swe-agent: Ollama-Endpunkt, `think: false`, 250 Schritte |
 | `swe_denken_q4.yaml`, `swe_denken_q38.yaml` | nur im Lauf mit Denken: Denkstufe je Modell, kommt nach `swe_qwen.yaml` |
+| `swe_denken_q4x.yaml` | Nachtrag `xhigh`: Qwen4 mit Denkstufe `xhigh` |
+| `decke.py` | Nachtrag `kontext`: Aufgaben, bei denen ein Modell an der 131k-Decke war |
+| `swe_kette.sh` | `denken`, `xhigh`, `kontext` nacheinander; endet, wenn eine Pause-Datei liegt |
 | `swe_block.sh` | WSL: Aufgaben für ein Modell, auf Wunsch neu (`--redo-existing`), weitere Konfiguration per `--cfg` |
 | `swe_eval.sh` | WSL: offizielle SWE-bench-Bewertung (nur CPU), inkrementell je run_id |
 | `status.py` | je Aufgabe: fertig, neu oder wiederholen; `--stand` zeigt den Fortschritt |
-| `vergleich.py` | gepaarter Vergleich der Bewertungen, exakter McNemar-Test |
-| `auswertung.py` | Zeit, Schritte, Abbruchart und Schwierigkeit je Modell; `--export` schreibt `aufgaben.json` |
+| `vergleich.py` | gepaarter Vergleich der Bewertungen, exakter McNemar-Test; Paar per `--modelle` |
+| `auswertung.py` | Zeit, Schritte, Abbruchart und Schwierigkeit je Modell; `--export` schreibt `aufgaben.json`; Paar per `--modelle`, Kontext per `--kontext` |
 | `swe_lauf.sh` | Ablauf: Bench-Instanz, Test-Tags, GPU-Tor, Blöcke im Wechsel, Bewertung, Pause |
 
 **Umgebung:** venv `~/.venvs/swe` in WSL mit mini-swe-agent 2.4.6, swebench 5.0.2 und
@@ -56,7 +73,11 @@ Modellverzeichnis:
 - `qwen4-ud:35b-a3b-swe` bekommt dasselbe Sampling, `num_ctx` 131072 und behält sein
   MTP mit 4 Entwürfen.
 - Mit Denken: `qwen3.8:27b-swe-denken` und `qwen4-ud:35b-a3b-swe-denken`, beide mit dem
-  Preset für Denken und `num_ctx` 131072, MTP wie oben.
+  Preset für Denken und `num_ctx` 131072, MTP wie oben. Der Nachtrag `xhigh` nutzt den
+  Qwen4-Tag mit.
+- Nachtrag `kontext`: `qwen4-ud:35b-a3b-swe-denken-262k` und `qwen3.8:27b-swe-denken-262k`,
+  wie die Denken-Tags, aber `num_ctx` 262144. Das Log zeigt nach jeder Aufgabe `ollama ps`,
+  also ob das Modell ganz auf der GPU lag.
 
 ## Start
 
@@ -65,15 +86,21 @@ python instanzen.py --n 50 --out ../../results/qwen4_probe/agentik/instanzen.txt
 bash swe_lauf.sh probe    # 3 Aufgaben je Modell, misst Dauer und Abbildgröße
 bash swe_lauf.sh haupt    # alle 50, Blöcke zu 10, abwechselnd je Modell
 bash swe_lauf.sh haupt denken    # dasselbe mit Denken, Ergebnisse in agentik_denken/
+bash swe_lauf.sh haupt xhigh     # Nachtrag: Qwen4 mit xhigh (q4x)
+bash swe_lauf.sh haupt kontext   # Nachtrag: 262k auf den Aufgaben an der Decke (q4k, q38k)
+bash swe_kette.sh                # denken, xhigh, kontext nacheinander
 ```
 
 Der Hauptlauf startet ohne Fenster per WMI wie in `scripts/ollama/README.md`, mit
-`swe_lauf.sh haupt` (oder `swe_lauf.sh haupt denken`) als Befehl.
+`swe_lauf.sh haupt` (oder `swe_lauf.sh haupt denken`, `swe_kette.sh`) als Befehl.
 
 Pro Block von 10 Aufgaben läuft erst Qwen4 alle zehn, dann Qwen3.8 dieselben zehn. Danach
-werden beide bewertet und die Docker-Abbilder des Blocks gelöscht. Jedes Abbild hat in der
-Probe etwa 3,4 GB eigenen Anteil gebraucht. Auf der Platte liegt so nie mehr als ein Block,
-also etwa 35 GB.
+werden beide bewertet. Jedes Docker-Abbild hat in der Probe etwa 3,4 GB eigenen Anteil
+gebraucht, alle 50 also etwa 170 GB. Bis zum 06.12.2026 löschte der Lauf die Abbilder
+jedes Blocks; seitdem bleiben sie liegen, damit die Nachträge sie nicht neu laden
+(Entscheidung des Menschen im Chat, 06.12.2026, auf D: über 300 GB frei). Erst wenn D:
+unter `MIN_FREI_GB` (60) fällt, löscht der Lauf am Blockende wieder die Abbilder des Blocks.
+Die Docker-Platte (`docker_data.vhdx`) wird dadurch nicht kleiner, wächst aber nicht weiter.
 
 ## Pausieren und Fortsetzen
 
@@ -83,7 +110,9 @@ also etwa 35 GB.
 New-Item D:\ai\kv-cache-quantization\results\qwen4_probe\agentik\PAUSE
 ```
 
-Im Lauf mit Denken liegt die Pause-Datei in `agentik_denken\` statt `agentik\`.
+Im Lauf mit Denken, in den Nachträgen und in `swe_kette.sh` liegt die Pause-Datei in
+`agentik_denken\` statt `agentik\`. Die Kette endet nach dem pausierten Schritt;
+fortsetzen mit `swe_kette.sh` oder nur den offenen Schritten, etwa `swe_kette.sh xhigh kontext`.
 
 Der Lauf beendet die laufende Aufgabe. Dann holt er die Produktions-Ollama zurück, gibt das
 GPU-Tor frei, bewertet das Fertige und endet. Im Log steht danach `PAUSIERT`.
@@ -93,13 +122,15 @@ GPU-Tor frei, bewertet das Fertige und endet. Im Log steht danach `PAUSIERT`.
 **Warum nichts verloren geht:**
 - Fertige Aufgaben stehen in `preds.json` und werden übersprungen.
 - `status.py` lässt eine Aufgabe neu laufen, wenn
-  - sie an der Infrastruktur gescheitert ist (Verbindung, Timeout, Ollama weg),
+  - sie an der Infrastruktur gescheitert ist (Verbindung, Timeout, Ollama weg; nicht
+    Ollamas HTTP 500 bei vollem Kontext, das ist `KontextVoll`),
   - oder sie mit einer kleineren Schrittgrenze an die Grenze lief, zum Beispiel die
     Probe mit 100 Schritten.
 
   Ihre alte Bewertung wird dann gelöscht.
 - Die Bewertung läuft je Modell unter einer festen run_id (`agentik-q4`, `agentik-q38`, mit
-  Denken `denken-q4`, `denken-q38`). Die Harness überspringt, was schon bewertet ist.
+  Denken `denken-q4`, `denken-q38`, in den Nachträgen `denken-q4x`, `denken-q4k`,
+  `denken-q38k`). Die Harness überspringt, was schon bewertet ist.
 
 **Wenn das GPU-Tor schließt** (zum Beispiel wegen eines Spiels): Der Lauf bricht innerhalb
 von 25 Sekunden ab. Er fragt dafür zweimal im Abstand von 5 Sekunden, weil das Tor am
@@ -129,11 +160,18 @@ python vergleich.py ../../results/qwen4_probe/agentik
 python auswertung.py ../../results/qwen4_probe/agentik --export   # in ~/.venvs/swe, braucht die Trajektorien
 ```
 
-Für den Lauf mit Denken `agentik_denken` als Ordner und `--run denken` anhängen.
+Für den Lauf mit Denken `agentik_denken` als Ordner und `--run denken` anhängen. Die
+Nachträge vergleicht `--modelle`:
+
+```bash
+python vergleich.py ../../results/qwen4_probe/agentik_denken --run denken --modelle q4x q4    # xhigh gegen high
+python vergleich.py ../../results/qwen4_probe/agentik_denken --run denken --modelle q4x q38   # Qwen4 xhigh gegen Qwen3.8
+python auswertung.py ../../results/qwen4_probe/agentik_denken --run denken --modelle q4k q38k --kontext 262144
+```
 
 ## Ergebnisse
 
-`results/qwen4_probe/agentik/<q4|q38>/`, mit Denken `results/qwen4_probe/agentik_denken/<q4|q38>/`:
+`results/qwen4_probe/agentik/<q4|q38>/`, mit Denken `results/qwen4_probe/agentik_denken/<q4|q38|q4x|q4k|q38k>/`:
 
 | Datei | Inhalt | Im Repo |
 |---|---|---|

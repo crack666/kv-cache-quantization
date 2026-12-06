@@ -6,6 +6,12 @@
 #   swe_lauf.sh probe    die ersten 3 Aufgaben aus instanzen.txt
 #   swe_lauf.sh haupt    alle 50, in Bloecken zu 10 abwechselnd je Modell
 #   swe_lauf.sh haupt denken    dasselbe mit Denken (Pool agent), eigener Ordner agentik_denken
+#   swe_lauf.sh haupt xhigh     Nachtrag: nur Qwen4, Denkstufe xhigh statt high (Label q4x)
+#   swe_lauf.sh haupt kontext   Nachtrag: beide mit 262k Kontext, nur die Aufgaben, die im
+#                               Lauf mit Denken an der 131k-Decke waren (decke.py; q4k, q38k)
+#
+# Die drei Modi mit Denken schreiben alle nach agentik_denken, je Label ein Unterordner, run_id
+# denken-<label>. swe_kette.sh ruft sie nacheinander auf.
 #
 # Mit Denken gilt fuer beide Qwens das Preset der Modellkarten (gelesen 06.12.2026): T 1.0,
 # top_p 0.95, top_k 20, min_p 0, presence 0, repetition 1.0. Die Denkstufe ist je Karte der
@@ -13,16 +19,21 @@
 # im Verlauf (preserve_thinking, Standard beider Karten; Ollama rendert sie, gemessen).
 #
 # Pausieren: Datei PAUSE im Ausgabeordner anlegen (results/qwen4_probe/agentik bzw.
-# agentik_denken). Der Lauf beendet die
-# laufende Aufgabe, holt die Produktions-Ollama zurueck, gibt das GPU-Tor frei, bewertet
+# agentik_denken). Der Lauf beendet die laufende Aufgabe, holt die Produktions-Ollama zurueck, gibt das GPU-Tor frei, bewertet
 # das Fertige und endet. Fortsetzen: denselben Befehl noch einmal starten; die Pause-Datei
 # wird dabei entfernt. Fertige Aufgaben stehen in preds.json und werden uebersprungen
 # (status.py), die Bewertung ist je Modell inkrementell (run_id agentik-<modell>).
 #
 # Je Block: erst alle Aufgaben mit Qwen4, dann mit Qwen3.8 (so bleibt jedes Modell im
-# Block geladen), dann Bewertung beider, dann werden die Docker-Abbilder des Blocks
-# geloescht (etwa 3,4 GB je Aufgabe, gemessen in der Probe 05.12.2026). Abwechselnde
-# Bloecke halten den Vergleich gepaart, auch wenn der Lauf vor dem Ende pausiert.
+# Block geladen), dann Bewertung beider. Abwechselnde Bloecke halten den Vergleich gepaart,
+# auch wenn der Lauf vor dem Ende pausiert.
+#
+# Docker-Abbilder (etwa 3,4 GB je Aufgabe, gemessen in der Probe 05.12.2026) bleiben liegen,
+# damit Nachtraege sie nicht neu laden (Entscheidung des Menschen im Chat, 06.12.2026: auf D:
+# ueber 300 GB frei). Die Docker-Platte liegt auf D: (D:\WSL\DockerDesktopWSL\disk\
+# docker_data.vhdx, gemessen 06.12.2026). Erst wenn D: unter MIN_FREI_GB faellt, werden die
+# Abbilder des Blocks am Blockende geloescht; dann waechst die vhdx nicht weiter, weil neue
+# Abbilder den frei gewordenen Platz darin nutzen (kleiner wird sie dadurch nicht).
 #
 # GPU-Tor wie in scripts/ollama/nacht_qwen4.sh: vor jeder Aufgabe pruefen, im Lauf jede
 # Minute ohne GPU-Auslastung. Schliesst es, wird die Aufgabe abgebrochen (nur sie geht
@@ -43,13 +54,23 @@ case $LAUF in
     haupt) N=50; BLOCK=10 ;;
     *) echo "Lauf probe oder haupt"; exit 2 ;;
 esac
-# Ordner und run_id je Modus; die Aufgabenliste ist fuer beide dieselbe.
-case $MODUS in
-    ohne)   ORDNER=agentik;        RUN=agentik; MINUTEN=900  ;;
-    denken) ORDNER=agentik_denken; RUN=denken;  MINUTEN=1440 ;;
-    *) echo "Modus ohne oder denken"; exit 2 ;;
-esac
+# Ordner, run_id, Labels und Vergleiche je Modus. Labels: q4/q38 nach Karte, q4x Qwen4 mit
+# xhigh, q4k/q38k mit 262k. Ein Vergleich ist ein Paar fuer vergleich.py --modelle.
 INST=../../results/qwen4_probe/agentik/instanzen.txt
+MODELLE=(q4 q38) VERGLEICHE=("q4 q38")
+case $MODUS in
+    ohne)    ORDNER=agentik;        RUN=agentik; MINUTEN=900  ;;
+    denken)  ORDNER=agentik_denken; RUN=denken;  MINUTEN=1440 ;;
+    xhigh)   ORDNER=agentik_denken; RUN=denken;  MINUTEN=480
+             MODELLE=(q4x) VERGLEICHE=("q4x q4" "q4x q38") ;;
+    kontext) ORDNER=agentik_denken; RUN=denken;  MINUTEN=300
+             MODELLE=(q4k q38k) VERGLEICHE=("q4k q38k" "q4k q4" "q38k q38")
+             INST=../../results/qwen4_probe/agentik_denken/instanzen_kontext.txt ;;
+    *) echo "Modus ohne, denken, xhigh oder kontext"; exit 2 ;;
+esac
+# Unter diesem Wert auf D: werden die Abbilder eines Blocks am Blockende geloescht. Ein
+# Block bringt etwa 34 GB neue Abbilder (10 x 3,4 GB); 60 GB lassen einen Block und Reserve.
+MIN_FREI_GB=${MIN_FREI_GB:-60}
 OUT=../../results/qwen4_probe/$ORDNER
 WOUT=/mnt/d/ai/kv-cache-quantization/results/qwen4_probe/$ORDNER
 WDIR=/mnt/d/ai/kv-cache-quantization/scripts/agentik
@@ -61,17 +82,22 @@ TOR=(powershell -NoProfile -File D:/ai/CrackAgent/gpu-tor.ps1)
 BENCH=../ollama/compose.bench.yml
 GRENZE=$(awk '/^ *step_limit:/ {print $2}' swe_qwen.yaml)
 # Label = Unterverzeichnis; die Tags legt tags_anlegen aus den Tags des Nachtlaufs an.
-if [ "$MODUS" = denken ]; then
-    declare -A TAGS=([q4]=qwen4-ud:35b-a3b-swe-denken [q38]=qwen3.8:27b-swe-denken)
-else
+if [ "$MODUS" = ohne ]; then
     declare -A TAGS=([q4]=qwen4-ud:35b-a3b-swe [q38]=qwen3.8:27b-swe)
+else
+    declare -A TAGS=([q4]=qwen4-ud:35b-a3b-swe-denken [q38]=qwen3.8:27b-swe-denken
+                     [q4x]=qwen4-ud:35b-a3b-swe-denken
+                     [q4k]=qwen4-ud:35b-a3b-swe-denken-262k [q38k]=qwen3.8:27b-swe-denken-262k)
+    # Denkstufe je Label; q4k/q38k wie q4/q38, nur mit mehr Kontext.
+    declare -A CFG=([q4]=swe_denken_q4.yaml [q38]=swe_denken_q38.yaml [q4x]=swe_denken_q4x.yaml
+                    [q4k]=swe_denken_q4.yaml [q38k]=swe_denken_q38.yaml)
 fi
-MODELLE=(q4 q38)
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 tor_offen() { "${TOR[@]}" pruefen -Von "$VON" >/dev/null 2>&1; }
 tor_offen_im_lauf() { "${TOR[@]}" pruefen -Von "$VON" -GpuQuelle keine >/dev/null 2>&1; }
 images() { docker system df --format '{{.Type}} {{.Size}}' 2>/dev/null | head -1; }
+frei_gb() { df -BG /d | awk 'NR == 2 {print $4 + 0}'; }
 pausiert() { [ -f "$PAUSE" ]; }
 
 bench_an() {
@@ -96,12 +122,19 @@ warte_tor() {
 # Test-Tags: Kontext 131k fuer beide; Qwen3.8 erbt Sampling und MTP von der Produktion,
 # Qwen4 bekommt dasselbe Sampling (zugleich Qwens Empfehlung ohne Denken) und behaelt sein MTP.
 tags_anlegen() {
-    if [ "$MODUS" = denken ]; then
-        # Preset fuer Denken laut beiden Modellkarten; Kontext und MTP wie ohne Denken.
-        local p='PARAMETER num_ctx 131072\nPARAMETER temperature 1\nPARAMETER top_p 0.95\nPARAMETER top_k 20\nPARAMETER min_p 0\nPARAMETER presence_penalty 0\nPARAMETER repeat_penalty 1\n'
-        docker exec ollama-bench sh -c "printf 'FROM qwen3.8:27b-ctx256k\n$p' > /tmp/Mf38d && ollama create qwen3.8:27b-swe-denken -f /tmp/Mf38d" >>"$LOG" 2>&1
-        docker exec ollama-bench sh -c "printf 'FROM qwen4-ud:35b-a3b-q4_K_XL\n$p' > /tmp/Mf4d && ollama create qwen4-ud:35b-a3b-swe-denken -f /tmp/Mf4d" >>"$LOG" 2>&1
+    if [ "$MODUS" != ohne ]; then
+        # Preset fuer Denken laut beiden Modellkarten; MTP wie ohne Denken. Kontext 131k,
+        # bei den 262k-Labels (q4k, q38k) 262 144 wie im Pool agent.
+        local p='PARAMETER temperature 1\nPARAMETER top_p 0.95\nPARAMETER top_k 20\nPARAMETER min_p 0\nPARAMETER presence_penalty 0\nPARAMETER repeat_penalty 1\n'
+        local m basis ctx
         for m in "${MODELLE[@]}"; do
+            case $m in
+                q4*)  basis=qwen4-ud:35b-a3b-q4_K_XL ;;
+                q38*) basis=qwen3.8:27b-ctx256k ;;
+            esac
+            ctx=131072
+            [[ $m == *k ]] && ctx=262144
+            docker exec ollama-bench sh -c "printf 'FROM $basis\nPARAMETER num_ctx $ctx\n$p' > /tmp/Mf_$m && ollama create ${TAGS[$m]} -f /tmp/Mf_$m" >>"$LOG" 2>&1
             log "Tag ${TAGS[$m]}: $(docker exec ollama-bench ollama show "${TAGS[$m]}" --parameters 2>&1 | tr -s ' ' | tr '\n' ';')"
         done
         return
@@ -116,7 +149,7 @@ tags_anlegen() {
 # Eine Aufgabe mit einem Modell. Rueckgabe 0 = erledigt oder uebersprungen, 1 = Fehler.
 aufgabe() {
     local m=$1 id=$2 tag=${TAGS[$1]} grund s redo="" cfg=()
-    [ "$MODUS" = denken ] && cfg=(--cfg "swe_denken_$m.yaml")
+    [ "$MODUS" != ohne ] && cfg=(--cfg "${CFG[$m]}")
     grund=$(python status.py "$OUT/$m" "$id" "$GRENZE"); s=$?
     [ $s -eq 0 ] && return 0
     if [ $s -eq 4 ]; then
@@ -152,6 +185,8 @@ aufgabe() {
         wait "$pid" 2>/dev/null
         if [ $abgebrochen -eq 0 ]; then
             log "FERTIG $m $id nach $(( ($(date +%s) - t0) / 60 )) min: $(python status.py "$OUT/$m" "$id" "$GRENZE")"
+            # Bei 262k zeigen, ob das Modell ganz auf der GPU lag (Qwen4: 31 476 MiB, gemessen)
+            [[ $m == *k ]] && log "Geladen: $(docker exec ollama-bench ollama ps 2>&1 | tail -n +2 | tr -s ' ')"
             return 0
         fi
         redo=--redo-existing
@@ -163,7 +198,11 @@ bewerten() {
         [ -f "$OUT/$m/preds.json" ] || continue
         wsl.exe -d Ubuntu -e bash "$WDIR/swe_eval.sh" "$WOUT/$m" "$RUN-$m" >>"$LOG" 2>&1
     done
-    log "Bewertet: $(python vergleich.py "$OUT" --kurz --run "$RUN" 2>&1 | tr '\n' ' ')"
+    local v
+    for v in "${VERGLEICHE[@]}"; do
+        # $v ungequotet: zwei Labels, zwei Argumente
+        log "Bewertet: $(python vergleich.py "$OUT" --kurz --run "$RUN" --modelle $v 2>&1 | tr '\n' ' ')"
+    done
 }
 
 aufraeumen() {
@@ -174,6 +213,12 @@ aufraeumen() {
     "${TOR[@]}" freigeben -Von "$VON" >>"$LOG" 2>&1
 }
 
+if [ "$MODUS" = kontext ]; then
+    # Aufgabenliste aus dem Lauf mit Denken; bei jedem Start neu, also nach dessen Ende starten
+    python decke.py "$OUT" --modelle q4 q38 > "$INST" || exit 1
+    log "Aufgaben an der 131k-Decke: $(tr '\n' ' ' < "$INST")"
+    [ -s "$INST" ] || { log "Keine Aufgabe an der Decke, nichts zu tun"; exit 0; }
+fi
 mapfile -t IDS < <(head -n "$N" "$INST" | tr -d '\r')
 [ -f "$PAUSE" ] && { rm -f "$PAUSE"; log "Pause-Datei entfernt, setze fort"; }
 log "Lauf $LAUF, $MODUS Denken: ${#IDS[@]} Aufgaben, Bloecke zu $BLOCK, Schrittgrenze $GRENZE, Stand: $(python status.py --stand "$OUT" | tr '\n' ' ')"
@@ -191,11 +236,16 @@ for ((i = 0; i < ${#IDS[@]}; i += BLOCK)); do
         done
     done
     bewerten
-    for id in "${blk[@]}"; do
-        img=${id//__/_1776_}
-        docker rmi "swebench/sweb.eval.x86_64.${img,,}:latest" >/dev/null 2>&1
-    done
-    log "Block $((i / BLOCK + 1)) fertig, Abbilder geloescht, Docker: $(images)"
+    frei=$(frei_gb)
+    if [ "${frei:-0}" -lt "$MIN_FREI_GB" ]; then
+        for id in "${blk[@]}"; do
+            img=${id//__/_1776_}
+            docker rmi "swebench/sweb.eval.x86_64.${img,,}:latest" >/dev/null 2>&1
+        done
+        log "Block $((i / BLOCK + 1)) fertig, D: nur $frei GB frei (< $MIN_FREI_GB), Abbilder geloescht, Docker: $(images)"
+    else
+        log "Block $((i / BLOCK + 1)) fertig, Abbilder bleiben (D: $frei GB frei), Docker: $(images)"
+    fi
 done
 trap - EXIT
 aufraeumen

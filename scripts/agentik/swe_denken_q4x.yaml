@@ -1,0 +1,11 @@
+# Nachtrag Qwen4 mit Denkstufe xhigh (swe_lauf.sh haupt xhigh, Label q4x). Kommt nach
+# swe_qwen.yaml und ueberschreibt nur think; Tag und Sampling wie im Lauf mit Denken (q4).
+#
+# Die Karte nennt high als Standard (swe_denken_q4.yaml). Der Nachtrag misst, ob xhigh
+# etwas aendert, auf allen 50 Aufgaben statt nur auf den Fehlschlaegen: bei Temperatur 1
+# loest schon die Wiederholung manche Aufgabe, nur der gepaarte Vergleich trennt das
+# (Entscheidung des Menschen im Chat, 06.12.2026). Im Prompt ist xhigh 1 Token laenger als
+# high (27 gegen 26, gemessen 06.12.2026).
+model:
+  model_kwargs:
+    think: xhigh
