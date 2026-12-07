@@ -1,0 +1,42 @@
+{
+ "django__django-11734": {
+  "exit": "Submitted",
+  "schritte": 57,
+  "dauer": 202.2,
+  "modellzeit": 146.0,
+  "token": 19345,
+  "prompt_max": 42119,
+  "gesamt_max": 42416,
+  "geloest": false
+ },
+ "django__django-15503": {
+  "exit": "Submitted",
+  "schritte": 27,
+  "dauer": 106.3,
+  "modellzeit": 82.2,
+  "token": 12334,
+  "prompt_max": 26745,
+  "gesamt_max": 27018,
+  "geloest": true
+ },
+ "mwaskom__seaborn-3069": {
+  "exit": "Submitted",
+  "schritte": 32,
+  "dauer": 95.3,
+  "modellzeit": 51.3,
+  "token": 6989,
+  "prompt_max": 23758,
+  "gesamt_max": 23851,
+  "geloest": true
+ },
+ "sphinx-doc__sphinx-9229": {
+  "exit": "Submitted",
+  "schritte": 62,
+  "dauer": 175.3,
+  "modellzeit": 142.0,
+  "token": 18330,
+  "prompt_max": 46059,
+  "gesamt_max": 46150,
+  "geloest": true
+ }
+}

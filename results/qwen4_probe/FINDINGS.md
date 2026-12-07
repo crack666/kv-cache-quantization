@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B gegen Qwen3.8-27B: KV-Empfindlichkeit, Kurtosis, Durchsatz
 
-**Stand:** 2026-12-06, Agentik mit Denken ausgewertet, Nachträge `xhigh` und 262k laufen · **Branch:** `main` · **Ticket:** ai-stack#206
+**Stand:** 2026-12-07, Agentik mit Denken samt Nachträgen `xhigh` und 262k ausgewertet · **Branch:** `main` · **Ticket:** ai-stack#206
 **Nicht Teil der Masterarbeit.** Diese interne Untersuchung prüft, ob Qwen4 Qwen3.8 in den
 LiteLLM-Pools ablösen kann, und ob die Key-Kurtosis-These der Arbeit auf die neue
 Hybrid-Generation trägt.
@@ -29,9 +29,18 @@ ist noch der Betrieb mit Denken wie im Pool `agent`.“)
 (§ 5.2).** Auf denselben 50 Aufgaben löst Qwen4 44, Qwen3.8 39 (p = 0,18). Qwen4 gewinnt
 durch das Denken 8 Aufgaben und verliert keine (p = 0,008), Qwen3.8 nur 2 netto. Qwen4 ist
 dabei fast dreimal so schnell (129 gegen 347 min). Vier Aufgaben verlor Qwen3.8 am vollen
-Kontext von 131k, drei davon löste nur Qwen4. Im Pool `agent` liegt die Decke bei 262k; der
-Nachtrag dazu läuft in der Nacht, ebenso Qwen4 mit `xhigh`. Ob das Ergebnis die Entscheidung
-vom 05.12. ändert, entscheidet der Mensch nach den Nachträgen.
+Kontext von 131k, drei davon löste nur Qwen4. Im Pool `agent` liegt die Decke bei 262k; die
+Nachträge dazu stehen im nächsten Absatz. (Bis 07.12.2026 stand hier: „der Nachtrag dazu läuft
+in der Nacht, ebenso Qwen4 mit `xhigh`“.)
+
+**Nachtrag 07.12.2026: Mit 262k gleichauf, mit `xhigh` liegt Qwen4 vorn, belegt ist keins
+von beiden (§ 5.2).** Mit 262k Kontext wie im Pool `agent` löste Qwen3.8 alle vier Aufgaben,
+an denen es bei 131k gescheitert war. Mit den Standardstufen der Karten steht es dann 44 zu 43
+(p = 1,0); der Vorsprung vom Vorabend kam fast ganz von der Kontextdecke. Qwen4 mit `xhigh`
+löst 49 von 50. Gegen Qwen3.8, ebenfalls `xhigh` und auf den Deckenaufgaben mit 262k, steht
+es 49 zu 43 (p = 0,07), gegen Qwen4 mit `high` 49 zu 44 (p = 0,13). `xhigh` verdoppelt bei
+Qwen4 die Zeit (259 statt 129 min) und bleibt schneller als Qwen3.8 (347 min). Ob die
+Entscheidung vom 05.12. bleibt, entscheidet der Mensch.
 
 Neu bewertet wird, sobald ein dichtes Qwen4 erscheint. Auf Hugging Face gab es am
 05.12.2026 nur `Qwen4-35B-A3B` und `-FP8`. Die Harness steht dafür bereit
@@ -94,7 +103,8 @@ Rohdaten: `raw/` (Harness-JSONs, Schema 2.1, Logs unter `raw/logs/`),
    signifikant (p = 0,18), der Gewinn durch das Denken ist es bei Qwen4 schon (p = 0,008).
    Qwen4 braucht jetzt weniger Schritte als Qwen3.8 (Median 24 gegen 43) und die Hälfte der
    Ausgabe-Token je Schritt. Qwen3.8 denkt mit seiner Standardstufe `xhigh` so lang, dass bei
-   vier Aufgaben der Kontext von 131k nicht reichte.
+   vier Aufgaben der Kontext von 131k nicht reichte. Mit 262k löste es alle vier, dann steht
+   es 44 zu 43. Qwen4 mit `xhigh` löst 49, p = 0,07 gegen Qwen3.8.
 
 ## 2. Durchsatz und Speicher (Ollama 0.40.21, KV q8_0, MTP an)
 
@@ -533,8 +543,9 @@ Modelle, Ergebnisse in `agentik_denken/`. Die Karten von `Qwen/Qwen4-35B-A3B` un
   seit dem 06.12.2026 abends als `KontextVoll`, `decke.py` nimmt sie in den 262k-Nachtrag.
   (Bis dahin galt nur der HTTP 500 als voller Kontext; django-15503 wäre beim Nachtrag
   durchgefallen, weil sein Prompt unter der 95-%-Schwelle lag.)
-- **Zwei Nachträge folgen** (Entscheidung des Menschen im Chat, 06.12.2026; `swe_kette.sh`,
-  Einzelheiten in `scripts/agentik/README.md`):
+- **Zwei Nachträge, gelaufen 06./07.12.2026, Ergebnisse am Ende des Abschnitts**
+  (Entscheidung des Menschen im Chat, 06.12.2026; `swe_kette.sh`, Einzelheiten in
+  `scripts/agentik/README.md`; bis 07.12.2026 stand hier „Zwei Nachträge folgen“):
   - Qwen4 mit Denkstufe `xhigh` auf allen 50 Aufgaben, gepaart gegen `high`. Nur die
     Fehlschläge zu wiederholen, hätte bei Temperatur 1 schon durch Nachwürfeln Treffer
     gebracht.
@@ -579,8 +590,9 @@ den Umbau der Skripte;
     falschem Patch.
   - Qwen4 an 2, beide mit falschem Patch (django-11532, pytest-10356).
 
-  Ob die Kontext-Abbrüche mit 262k gelöst würden, zeigt der Nachtrag. Selbst wenn Qwen3.8
-  alle vier löste, stünde es 44 zu 43.
+  Mit 262k löste Qwen3.8 alle vier Deckenaufgaben (Nachtrag unten), es steht dann 44 zu 43.
+  (Bis 07.12.2026 stand hier: „Ob die Kontext-Abbrüche mit 262k gelöst würden, zeigt der
+  Nachtrag.“)
 - **Nach Schwierigkeit:**
 
   | Schwierigkeit | Aufgaben | Qwen4 | Qwen3.8 |
@@ -592,6 +604,59 @@ den Umbau der Skripte;
 - **Verlauf über die Blöcke:** nach 20 Aufgaben 16 zu 16, nach 30 25 zu 24, nach 40 34 zu 32,
   nach 50 44 zu 39. Der Abstand entstand im letzten Block, auch das spricht gegen
   Überinterpretation.
+
+**Nachtrag 262k** (07.12.2026, 07:01 bis 08:04; `q4k`, `q38k`, Auswertung per
+`auswertung.py --modelle q4k q38k --kontext 262144`). Ein Versuch je Aufgabe, beide Modelle
+ganz auf der GPU (`ollama ps`: 100 % GPU).
+
+| Aufgabe | Qwen4 131k | Qwen4 262k | Qwen3.8 131k | Qwen3.8 262k | Qwen3.8 262k, Token max. |
+|---|---|---|---|---|---:|
+| django-11734 | falsch | falsch | Kontext voll | **gelöst** | 121 833 |
+| seaborn-3069 | gelöst | gelöst | Kontext voll | **gelöst** | 132 621 |
+| sphinx-9229 | gelöst | gelöst | Kontext voll | **gelöst** | 81 272 |
+| django-15503 | gelöst | gelöst | Kontext voll | **gelöst** | 64 250 |
+
+- Qwen3.8 brauchte auf den vier Aufgaben 45 min und im Median 101 Schritte, Qwen4 10 min
+  und 32 Schritte.
+- Nur seaborn-3069 kam über 131k hinaus. Die anderen drei blieben diesmal darunter, der
+  zweite Versuch verlief also kürzer. Der Nachtrag zeigt, dass Qwen3.8 diese Aufgaben löst,
+  wenn die Decke es nicht abschneidet. Ob 262k beim selben Verlauf wie am Vorabend gereicht
+  hätten, misst ein einzelner Versuch nicht.
+- Zusammengesetzt, wie im Pool `agent` (46 Aufgaben aus dem Lauf mit 131k, die vier
+  Deckenaufgaben mit 262k):
+
+  | | gelöst | nur dieses Qwen4 | nur Qwen3.8 | p gegen Qwen3.8 |
+  |---|---:|---:|---:|---:|
+  | Qwen4 `high` | 44 | 4 | 3 | 1,0 |
+  | Qwen4 `xhigh` | 49 | 7 | 1 | 0,07 |
+  | Qwen3.8 `xhigh` | 43 | | | |
+
+  Qwen4 mit `high` lief auf seinen 131k nie voll; seine Werte mit 262k auf den vier
+  Aufgaben sind nur ein zweiter Wurf und gehen hier nicht ein.
+
+**Nachtrag `xhigh`** (06.12.2026, 22:24, bis 07.12.2026, 07:01, mit Pausen für
+ComfyUI-Renders; `q4x`, Auswertung per `auswertung.py --modelle q4x q4` und `q4x q38`):
+
+| | Qwen4 `xhigh` | Qwen4 `high` | Qwen3.8 `xhigh` |
+|---|---:|---:|---:|
+| gelöst | **49 von 50 (98 %)** | 44 | 39 |
+| abgegeben, falsch | 0 | 6 | 7 |
+| Kontext voll, Abbruch | 1 | 0 | 4 |
+| Dauer gesamt (Summe der Aufgaben) | 259 min | 129 min | 347 min |
+| Dauer je gelöster Aufgabe | 5,3 min | 2,9 min | 8,9 min |
+| Schritte je gelöster Aufgabe, Median | 41 | 24 | 43 |
+| Ausgabe-Token je Schritt | 469 | 364 | 724 |
+| Ausgabe-Token je Modellsekunde | 135 | 121 | 100 |
+
+- **Gegen `high`:** nur `xhigh` 6 (django-11400, -11532, -11734, -12325, matplotlib-25479,
+  pytest-10356), nur `high` 1 (astropy-13398); p = 0,125. Darunter sind beide Aufgaben, die
+  Qwen4 mit `high` als einziges Modell verlor.
+- **Gegen Qwen3.8 bei 131k:** 11 zu 1, p = 0,006. Vier der elf sind die Deckenaufgaben von
+  Qwen3.8; zusammengesetzt mit 262k bleibt 49 zu 43 (Tabelle oben).
+- **Kein falscher Patch:** Die einzige ungelöste Aufgabe, astropy-13398, endete an der
+  131k-Decke (`RepeatedFormatError` am Kontextende, gezählt als `KontextVoll`). Mit 262k ist
+  sie nicht gerechnet, weil `decke.py` nur `q4` und `q38` prüfte.
+- **Nach Schwierigkeit:** unter 15 min 22 von 22, 15 min – 1 h 20 von 20, 1–4 h 7 von 8.
 
 ## 6. Abgleich mit der Masterarbeit: wo liegt der Sweet Spot?
 
@@ -813,15 +878,15 @@ Seit der Entscheidung vom 05.12.2026 (siehe Kopf) wartet keiner dieser Punkte me
 Arbeit. Der Punkt q4_0-KV für Qwen3.8 (§ 6) bleibt als Hebel für die Produktion bestehen,
 unabhängig von Qwen4.
 
-- **Agentik-Nachträge laufen seit dem 06.12.2026, 22:24** (`swe_kette.sh`, § 5.2): Qwen4
-  mit `xhigh` auf allen 50 Aufgaben, danach beide Modelle mit 262k auf den vier Aufgaben an
-  der Decke. Der Lauf mit Denken selbst ist fertig (§ 5.2). Die Abbilder bleiben seit dem
-  06.12. liegen, gelöscht wird erst unter 60 GB frei auf D:. Die Test-Tags (`…-swe`,
-  `…-swe-denken`, `…-swe-denken-262k`) bleiben bis zur Auswertung im gemeinsamen
-  Modellverzeichnis. Danach entscheidet der Mensch, ob die Entscheidung vom 05.12. bleibt
-  und ob der Pool `agent` an die Karten angeglichen wird. (Bis 06.12.2026, 22:24 stand hier:
-  „Agentik mit Denken läuft seit dem 06.12.2026“, geschätzt 7 bis 15 Stunden, Abbilder
-  „blockweise und danach wieder gelöscht“.)
+- **Agentik ist fertig gemessen** (07.12.2026, 08:04; § 5.2). Offen sind nur Entscheidungen
+  des Menschen: ob die Entscheidung vom 05.12. bleibt, ob der Pool `agent` an die Karten
+  angeglichen wird und ob die Test-Tags (`…-swe`, `…-swe-denken`, `…-swe-denken-262k`) aus
+  dem gemeinsamen Modellverzeichnis verschwinden. Die Docker-Abbilder bleiben liegen, gelöscht
+  wird erst unter 60 GB frei auf D:. Nicht gerechnet: Qwen4 mit `xhigh` und 262k auf
+  astropy-13398, der einzigen Aufgabe, die es an der 131k-Decke verlor. (Bis 07.12.2026
+  stand hier: „Agentik-Nachträge laufen seit dem 06.12.2026, 22:24“. Bis 06.12.2026, 22:24
+  stand hier: „Agentik mit Denken läuft seit dem 06.12.2026“, geschätzt 7 bis 15 Stunden,
+  Abbilder „blockweise und danach wieder gelöscht“.)
 
 - **Gewichte von Qwen4 in 5 oder 6 Bit.** Getestet ist bisher nur UD-Q4_K_XL. „q8_0“ in
   dieser Datei bezeichnet überall den KV-Cache, nicht die Gewichte. Unsloth liefert jede
