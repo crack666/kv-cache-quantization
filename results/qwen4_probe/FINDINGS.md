@@ -878,13 +878,17 @@ Seit der Entscheidung vom 05.12.2026 (siehe Kopf) wartet keiner dieser Punkte me
 Arbeit. Der Punkt q4_0-KV für Qwen3.8 (§ 6) bleibt als Hebel für die Produktion bestehen,
 unabhängig von Qwen4.
 
-- **Agentik ist fertig gemessen** (07.12.2026, 08:04; § 5.2). Offen sind nur Entscheidungen
-  des Menschen: ob die Entscheidung vom 05.12. bleibt, ob der Pool `agent` an die Karten
-  angeglichen wird und ob die Test-Tags (`…-swe`, `…-swe-denken`, `…-swe-denken-262k`) aus
-  dem gemeinsamen Modellverzeichnis verschwinden. Die Docker-Abbilder bleiben liegen, gelöscht
-  wird erst unter 60 GB frei auf D:. Nicht gerechnet: Qwen4 mit `xhigh` und 262k auf
-  astropy-13398, der einzigen Aufgabe, die es an der 131k-Decke verlor. (Bis 07.12.2026
-  stand hier: „Agentik-Nachträge laufen seit dem 06.12.2026, 22:24“. Bis 06.12.2026, 22:24
+- **Agentik ist fertig gemessen** (07.12.2026, 08:04; § 5.2). Bereit für ein dichtes Qwen4:
+  Digests der Abbilder in `agentik/abbilder.txt`, Trajektorien und Logs auf der NAS
+  (`scripts/agentik/README.md`). Die Test-Tags sind gelöscht, die Docker-Abbilder bleiben
+  liegen, gelöscht wird erst unter 60 GB frei auf D: (Mensch im Chat, 07.12.2026). Der
+  Mensch bleibt bei Qwen3.8 und nennt neben dem Gleichstand den Speicher: Mit 262k belegt
+  Qwen4 31,5 GB (§ 2), daneben bleibt kein Platz für Embedder oder Whisper (Chat, 07.12.2026).
+  Den Pool `agent` stellt ai-stack auf die Werte der Karte. Nicht gerechnet: Qwen4 mit
+  `xhigh` und 262k auf astropy-13398, der einzigen Aufgabe, die es an der 131k-Decke verlor.
+  (Bis 07.12.2026, 11 Uhr, stand hier, offen seien die Entscheidung vom 05.12., der Pool
+  `agent` und die Test-Tags. Bis 07.12.2026, 08:04, stand hier: „Agentik-Nachträge laufen
+  seit dem 06.12.2026, 22:24“. Bis 06.12.2026, 22:24
   stand hier: „Agentik mit Denken läuft seit dem 06.12.2026“, geschätzt 7 bis 15 Stunden,
   Abbilder „blockweise und danach wieder gelöscht“.)
 

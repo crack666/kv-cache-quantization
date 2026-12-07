@@ -68,10 +68,20 @@ in `agentik_denken/`, je Label ein Unterordner:
 **Umgebung:** venv `~/.venvs/swe` in WSL mit mini-swe-agent 2.4.6, swebench 5.0.2 und
 litellm 1.112.2, angelegt 05.12.2026. Die Docker-Abbilder der Aufgaben
 (`swebench/sweb.eval.x86_64.<id>`) zieht mini-swe-agent bei Bedarf. Sie liegen im
-Docker-Desktop-Datenordner auf `D:\WSL\DockerDesktopWSL`.
+Docker-Desktop-Datenordner auf `D:\WSL\DockerDesktopWSL`. Die Digests der 50 Abbilder, auf
+denen gerechnet wurde, stehen in `results/qwen4_probe/agentik/abbilder.txt`; mit
+`docker pull <zeile>` rechnet ein späterer Lauf, etwa mit einem dichten Qwen4, auf genau
+denselben.
 
-**Test-Tags:** Sie legt `swe_lauf.sh` in der Bench-Instanz an, im gemeinsamen
-Modellverzeichnis:
+**Archiv:** Trajektorien, Logs und Bewertungslogs sind nicht in Git. Eine Kopie der Ordner
+`agentik` und `agentik_denken` liegt auf der NAS unter
+`\\192.168.178.172\software\AI\kv-cache-quantization\results\qwen4_probe\` (07.12.2026,
+1 798 Dateien, 182 MB, Anzahl und Bytes gegen das Original geprüft).
+
+**Test-Tags:** Sie legt `swe_lauf.sh` in der Bench-Instanz bei jedem Lauf neu an, im
+gemeinsamen Modellverzeichnis. Nach dem Lauf vom 05.–07.12.2026 sind sie gelöscht
+(Freigabe des Menschen im Chat, 07.12.2026); sie teilen die Gewichte mit dem Basis-Tag,
+Platz bringt das Löschen nicht.
 - `qwen3.8:27b-swe` erbt alles von `qwen3.8:27b-ctx256k`, nur `num_ctx` ist 131072.
 - `qwen4-ud:35b-a3b-swe` bekommt dasselbe Sampling, `num_ctx` 131072 und behält sein
   MTP mit 4 Entwürfen.
