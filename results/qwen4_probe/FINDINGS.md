@@ -525,8 +525,13 @@ Modelle, Ergebnisse in `agentik_denken/`. Die Karten von `Qwen/Qwen4-35B-A3B` un
     keinen eigenen schickt.
   - Keine Denkstufe, also `medium` statt `xhigh`.
 
-  Der Test folgt den Karten, nicht dem Pool. Ob der Pool angeglichen wird, ist eine eigene
-  Entscheidung.
+  Der Test folgt den Karten, nicht dem Pool. Seit 07.12.2026 folgt auch der Pool den Karten
+  (ai-stack#212):
+  - Tag `qwen3.8:27b-ctx256k-denken` mit dem Denk-Preset, dazu `think: xhigh`.
+  - Ein Hook verwirft Sampling- und Denkwerte, die der Client mitschickt. Das war nötig, weil
+    eine temperature vom Client sonst gewinnt: gemessen kam `temp = 0.000` an.
+
+  (Bis 07.12.2026 stand hier: „Ob der Pool angeglichen wird, ist eine eigene Entscheidung.“)
 - **Voller Kontext bricht mit Denken ab** (gemessen 06.12.2026): Qwen3.8 erreichte bei
   django-11734 nach 137 Aufrufen 130 462 von 131 072 Token. Ollama 0.40.21 kürzte den
   Verlauf vorn, verlor dabei die letzte Nutzernachricht und antwortete mit HTTP 500
@@ -884,7 +889,7 @@ unabhängig von Qwen4.
   liegen, gelöscht wird erst unter 60 GB frei auf D: (Mensch im Chat, 07.12.2026). Der
   Mensch bleibt bei Qwen3.8 und nennt neben dem Gleichstand den Speicher: Mit 262k belegt
   Qwen4 31,5 GB (§ 2), daneben bleibt kein Platz für Embedder oder Whisper (Chat, 07.12.2026).
-  Den Pool `agent` stellt ai-stack auf die Werte der Karte. Nicht gerechnet: Qwen4 mit
+  Der Pool `agent` läuft seit 07.12.2026 mit den Werten der Karte (ai-stack#212, § 5.2). Nicht gerechnet: Qwen4 mit
   `xhigh` und 262k auf astropy-13398, der einzigen Aufgabe, die es an der 131k-Decke verlor.
   (Bis 07.12.2026, 11 Uhr, stand hier, offen seien die Entscheidung vom 05.12., der Pool
   `agent` und die Test-Tags. Bis 07.12.2026, 08:04, stand hier: „Agentik-Nachträge laufen
