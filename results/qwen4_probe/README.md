@@ -1,8 +1,9 @@
 # Qwen4-35B-A3B vs Qwen3.8-27B on one RTX 5090
 
 **Side study, not part of the thesis.** We measured whether the new MoE model Qwen4-35B-A3B
-should replace the dense Qwen3.8-27B in a local, quantized setup: 4-bit weights, KV cache
-q8_0, Ollama, one 32 GB GPU. Measured 4–7 December 2026.
+should replace the dense Qwen3.8-27B in a local, quantized setup: 4-bit weights (Qwen3.8
+`Q4_K_M`, Qwen4 Unsloth `UD-Q4_K_XL`), KV cache `q8_0` for every run, Ollama, one 32 GB GPU.
+Measured 4–7 December 2026.
 
 The vendor's chart puts Qwen4 well ahead of Qwen3.8-27B in agentic coding, for example +19.6
 points on DeepSWE. The common takeaway is that it beats every earlier Qwen. In our setup it does
@@ -101,8 +102,9 @@ narrows the gap, from 6.9 GiB at 8k to 4.7 GiB at 131k.
 | | Qwen3.8-27B | Qwen4-35B-A3B |
 |---|---|---|
 | architecture | dense, 64 layers (16 attention, rest Gated DeltaNet) | MoE, 3B active, 40 layers (10 attention with sparse selection, rest Gated DeltaNet), Engram table |
-| weights | Ollama library `qwen3.8:27b`, 4-bit | Unsloth UD-Q4_K_XL GGUF |
-| runtime | Ollama 0.40.21 (llama.cpp b12973), KV cache q8_0, one slot, MTP with 3 drafts | same, MTP with 4 drafts |
+| weights | `Q4_K_M`, Ollama library `qwen3.8:27b` | `UD-Q4_K_XL`, Unsloth's dynamic 4-bit GGUF, keeps some tensors at higher precision. Ollama's metadata says `Q4_K_M` (the GGUF file type) |
+| KV cache | `q8_0` in every run on this page: benchmarks, throughput, agent runs | same |
+| runtime | Ollama 0.40.21 (llama.cpp b12973), one slot, MTP with 3 drafts | same, MTP with 4 drafts |
 | sampling, thinking off | T 0.7, top_p 0.8, top_k 20, presence 1.5 | same |
 | sampling, thinking on | T 1.0, top_p 0.95, top_k 20, presence 0, as on both model cards | same |
 | default effort on the model card | `xhigh` | `high` |

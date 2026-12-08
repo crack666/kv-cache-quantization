@@ -31,7 +31,8 @@ Profiling code and measurement data for the master thesis on KV-Cache quantizati
 ## Side Study: Qwen4-35B-A3B vs Qwen3.8-27B (not part of the thesis)
 
 We tested whether the new MoE model Qwen4-35B-A3B beats the dense Qwen3.8-27B on one RTX 5090,
-with 4-bit weights and a q8_0 KV cache, measured December 2026. The answer was not the common
+with 4-bit weights (Qwen3.8 `Q4_K_M`, Qwen4 `UD-Q4_K_XL`) and a `q8_0` KV cache, measured
+December 2026. The answer was not the common
 "Qwen4 beats every earlier Qwen":
 
 - **Not clearly smarter.** SWE-bench Verified (50 tasks): 44 vs 43 solved, each at its

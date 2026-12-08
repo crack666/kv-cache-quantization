@@ -4,6 +4,13 @@
   "Qwen3.8-27B",
   "Qwen4-35B-A3B"
  ],
+ "quantization": {
+  "weights": {
+   "Qwen3.8-27B": "Q4_K_M",
+   "Qwen4-35B-A3B": "UD-Q4_K_XL"
+  },
+  "kv_cache": "q8_0"
+ },
  "swe_bench_verified": {
   "no_thinking": {
    "Qwen3.8-27B": {
