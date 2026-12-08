@@ -1,6 +1,6 @@
 # Qwen4-35B-A3B gegen Qwen3.8-27B: KV-Empfindlichkeit, Kurtosis, Durchsatz
 
-**Stand:** 2026-12-07, Agentik mit Denken samt Nachträgen `xhigh` und 262k ausgewertet · **Branch:** `main` · **Ticket:** ai-stack#206
+**Stand:** 2026-12-08, Qwen3.8 bei 262k nachgemessen; Agentik mit Denken samt Nachträgen `xhigh` und 262k ausgewertet · **Branch:** `main` · **Ticket:** ai-stack#206, kv-cache-quantization#3
 **Nicht Teil der Masterarbeit.** Diese interne Untersuchung prüft, ob Qwen4 Qwen3.8 in den
 LiteLLM-Pools ablösen kann, und ob die Key-Kurtosis-These der Arbeit auf die neue
 Hybrid-Generation trägt.
@@ -48,6 +48,15 @@ Speicher, denn mit 262k bleibt neben Qwen4 kein Platz für Embedder oder Whisper
 Diagrammen in [`README.md`](README.md). Alle Zahlen dort rechnet
 `scripts/plot_qwen4_vs_qwen38.py` aus den Rohdaten nach und schreibt sie in `summary.json`.
 
+**Nachtrag 08.12.2026: Qwen3.8 bei 262k gemessen** (kv-cache-quantization#3, § 2). Ollama
+belegt 29 530 MiB, 2 GiB mehr als die bisherige Hochrechnung (27 482 MiB): Mit dem Kontext
+wachsen auch die Rechenpuffer (+1,5 GiB) und ein zweiter, kleiner KV-Puffer (+0,5 GiB).
+Prefill 1 626, Decode 66 tok/s, Needle 5/5. Der Abstand zu Qwen4 (31 476 MiB) schrumpft bei
+262k damit auf 1,9 GiB. Von den 31,8 GiB der Karte bleiben neben Qwen3.8 3,0 GiB, neben Qwen4
+1,1 GiB, jeweils vor dem Desktop. Der Embedder (4,2 GB) passt also bei 262k neben keins der
+beiden; das Speicherargument der Entscheidung trennt die Modelle bei 262k weniger als
+angenommen. Gewichte in allen Läufen: Qwen3.8 Q4_K_M, Qwen4 UD-Q4_K_XL; KV q8_0.
+
 Neu bewertet wird, sobald ein dichtes Qwen4 erscheint. Auf Hugging Face gab es am
 05.12.2026 nur `Qwen4-35B-A3B` und `-FP8`. Die Harness steht dafür bereit
 (`scripts/ollama/nacht_qwen4.sh`), die Gegenwerte von Qwen3.8 liegen in `raw/`. Die
@@ -90,9 +99,10 @@ Rohdaten: `raw/` (Harness-JSONs, Schema 2.1, Logs unter `raw/logs/`),
    Qwen4 mehr VRAM (27 971 gegen 23 130 MiB bei 131k), weil die Gewichte auf der GPU 23,3
    statt 15,3 GB groß sind. Bei 262k mit q8_0 sind es 31 476 MiB, die Karte ist damit
    nahezu voll (Prefill 2 868, Decode 55 tok/s, Needle 5/5). Mit f16-KV muss Ollama
-   2,5 GiB Gewichte in den RAM schieben, und der Prefill fällt auf 1 921. Qwen3.8 läuft in
-   Produktion mit 262k und q8_0 (`qwen3.8:27b-ctx256k`) und käme hochgerechnet auf etwa
-   27 500 MiB; in dieser Reihe ist das nicht gemessen (Abschnitt 2).
+   2,5 GiB Gewichte in den RAM schieben, und der Prefill fällt auf 1 921. Qwen3.8 belegt bei
+   262k und q8_0 29 530 MiB (gemessen 08.12.2026: Prefill 1 626, Decode 66 tok/s, Needle
+   5/5), der Abstand schrumpft dort auf 1,9 GiB (Abschnitt 2). (Bis 08.12.2026 stand hier:
+   „Qwen3.8 … käme hochgerechnet auf etwa 27 500 MiB; in dieser Reihe ist das nicht gemessen“.)
 4. **In Aufgaben liegen beide Modelle gleichauf** (Abschnitt 5). Ohne Denken zeigt keiner
    der fünf Standard-Benchmarks einen signifikanten Unterschied, mit Denken löst Qwen4 bei
    AIME25 24 von 30 Aufgaben, Qwen3.8 20 (p = 0,29). Auch die KLD von 0,015 schlägt nicht
@@ -122,7 +132,7 @@ Rohdaten: `raw/` (Harness-JSONs, Schema 2.1, Logs unter `raw/logs/`),
 | 32 768 | Qwen4 | 3 735* | 123,0 | 340 | 25 342 | 5/5 |
 | 131 072 | Qwen3.8 | 2 222 | 93,6 | 4 352 | 23 130 | 5/5 |
 | 131 072 | Qwen4 | 3 391 | 88,9 | 1 360 | 27 971 | 5/5 |
-| 262 144 | Qwen3.8 | nicht gemessen | | 8 704 | ≈ 27 500 (gerechnet) | |
+| 262 144 | Qwen3.8 | 1 626 | 65,5 | 8 704 | 29 530 | 5/5 |
 | 262 144 | Qwen4 | 2 868 | 55,1 | 2 720 | 31 476 | 5/5 |
 | 131 072 | Qwen4, **f16-KV** | 4 029 | 99,7 | 2 560 | 28 927 | 5/5 |
 | 262 144 | Qwen4, **f16-KV** | 1 921 | 51,5 | 5 120 | 30 816 | 5/5 |
@@ -144,10 +154,15 @@ langsamere Prefill. Alle Läufe bestehen Needle über fünf Tiefen und den Wört
 (`num_ctx 262144`, KV q8_0, ein Slot; ai-stack `docs/INFRASTRUCTURE.md`, dort gemessen
 11.11.2026: 18 GB, 100 % GPU in `ollama ps`). Es sind dieselben Gewichte wie
 `qwen3.8:27b` in diesem Vergleich (gleiche Blobs, geprüft 05.12.2026 per
-`ollama show --modelfile`). In dieser Reihe ist 262k für Qwen3.8 nicht gemessen.
-Hochgerechnet aus 131k (23 130 MiB, dazu weitere 4 352 MiB KV) belegt Ollama etwa
-27 500 MiB, also rund 4 GB weniger als Qwen4. Bei 262k bleibt neben Qwen3.8 damit Platz
-für Desktop und Embedder, neben Qwen4 kaum. Ältere Messung derselben Gewichte
+`ollama show --modelfile`). Gemessen am 08.12.2026 mit demselben Harness und derselben
+Ollama-Version (`raw/*q38-262k*`, kv-cache-quantization#3): 29 530 MiB, also 1,9 GiB weniger
+als Qwen4. Die Hochrechnung aus 131k (23 130 MiB plus weitere 4 352 MiB KV = 27 482 MiB) lag
+2 GiB zu tief, weil mit dem Kontext auch die Rechenpuffer (1 872 → 3 408 MiB) und ein
+zweiter KV-Puffer (512 → 1 024 MiB) wachsen. Von der Karte (32 607 MiB) bleiben neben
+Qwen3.8 3 077 MiB, neben Qwen4 1 131 MiB, jeweils vor dem Desktop (bei dieser Messung
+2,9 GB). (Bis 08.12.2026 stand hier: „In dieser Reihe ist 262k für Qwen3.8 nicht gemessen.
+Hochgerechnet … belegt Ollama etwa 27 500 MiB, also rund 4 GB weniger als Qwen4. Bei 262k
+bleibt neben Qwen3.8 damit Platz für Desktop und Embedder, neben Qwen4 kaum.“) Ältere Messung derselben Gewichte
 (`results/ollama_probe/FINDINGS.md`, 27.08.2026, älteres Ollama): q8_0 bei 262k und 8k
 Füllung 62,5 tok/s, weil die Karte volllief; mit q4_0-KV 53,6 tok/s bei voller Füllung.
 
@@ -739,10 +754,12 @@ KV-Quantisierung damit nahezu kostenlos.
 
 **Folgerung: der Sweet Spot je Modell** (Gewichte fest in 4 Bit):
 
-- **Qwen3.8: Der KV-Typ ist der Hebel.** Mit q8_0 belegt Ollama bei 262k gerechnet etwa
-  27 500 MiB. Das läuft (Produktion), lässt aber neben dem Desktop keinen Platz für den
-  Embedder (4,2 GB). q4_0 senkt den Bedarf auf gerechnet etwa 23 400 MiB, kostet im Decode
-  rund 4 % und an KLD 0,0032. Dafür spricht die Regime-Empfehlung der Arbeit.
+- **Qwen3.8: Der KV-Typ ist der Hebel.** Mit q8_0 belegt Ollama bei 262k 29 530 MiB
+  (gemessen 08.12.2026). Das läuft (Produktion), lässt aber neben dem Desktop keinen Platz für
+  den Embedder (4,2 GB). q4_0 senkt den Bedarf auf gerechnet etwa 25 000 MiB (beide KV-Puffer
+  auf 18 statt 34 KiB je Token), kostet im Decode rund 4 % und an KLD 0,0032. Dafür spricht die
+  Regime-Empfehlung der Arbeit. (Bis 08.12.2026 stand hier für q8_0 „gerechnet etwa
+  27 500 MiB“ und für q4_0 „gerechnet etwa 23 400 MiB“.)
   **Kandidat: Q4_K_M + q4_0-KV + 262k.** Vor dem Umstellen braucht es die Benchmarks mit
   q4_0.
 - **Qwen4: Der KV-Typ ist kein Hebel.** Bei 262k spart q4_0 nur 1,3 GB, über einem
@@ -895,6 +912,8 @@ unabhängig von Qwen4.
   liegen, gelöscht wird erst unter 60 GB frei auf D: (Mensch im Chat, 07.12.2026). Der
   Mensch bleibt bei Qwen3.8 und nennt neben dem Gleichstand den Speicher: Mit 262k belegt
   Qwen4 31,5 GB (§ 2), daneben bleibt kein Platz für Embedder oder Whisper (Chat, 07.12.2026).
+  Nachgemessen 08.12.2026: Qwen3.8 belegt bei 262k 29,5 GB, der Embedder passt auch daneben
+  nicht (Nachtrag oben).
   Der Pool `agent` läuft seit 07.12.2026 mit den Werten der Karte (ai-stack#212, § 5.2). Nicht gerechnet: Qwen4 mit
   `xhigh` und 262k auf astropy-13398, der einzigen Aufgabe, die es an der 131k-Decke verlor.
   (Bis 07.12.2026, 11 Uhr, stand hier, offen seien die Entscheidung vom 05.12., der Pool
@@ -923,7 +942,7 @@ unabhängig von Qwen4.
   UD-Q5_K_XL (Download 40,2 GiB) in den Benchmarks, gepaart gegen den Q4_K_XL-Lauf.
 
 - Qwen3.8 mit q4_0-KV: die fünf Standard-Benchmarks, gepaart gegen den q8_0-Lauf vom
-  05.12., dazu 262k-Durchsatz und Needle für q8_0 und q4_0. Das entscheidet den Sweet Spot
+  05.12., dazu 262k-Durchsatz und Needle für q4_0 (q8_0 gemessen 08.12.2026, § 2). Das entscheidet den Sweet Spot
   aus Abschnitt 6.
 - Qwen4-27B (dicht), sobald veröffentlicht: der saubere Vergleich MoE gegen dicht bei
   gleicher Generation.

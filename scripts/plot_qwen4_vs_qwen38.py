@@ -152,25 +152,24 @@ def benchmarks() -> list[dict]:
 def perf() -> dict:
     base = {Q38: one("qwen3_8_27b_kvq8_0_qwen38-baseline-0.40.21_*.json"),
             Q4: one("qwen4_ud_35b_a3b_q4_k_xl_kvq8_0_qwen4-udq4kxl-0.40.21_*.json")}
-    night = one("qwen4_ud_35b_a3b_q4_k_xl_kvq8_0_nacht-q4-q8_2*.json")
+    # 262k comes from separate runs with the same harness and Ollama version: Qwen4 from the
+    # night run of 4/5 Dec, Qwen3.8 from 8 Dec (kv-cache-quantization#3).
+    at_262k = {Q38: one("qwen3_8_27b_kvq8_0_q38-262k_*.json"),
+               Q4: one("qwen4_ud_35b_a3b_q4_k_xl_kvq8_0_nacht-q4-q8_2*.json")}
     out = {"vram_total_mib": base[Q4]["hardware"]["vram_total_mb"], "gpu": base[Q4]["hardware"]["gpu_name"]}
     for model, run in base.items():
         rows = {}
-        meas = list(run["measurements"]) + (list(night["measurements"]) if model == Q4 else [])
-        for m in meas:
+        for m in list(run["measurements"]) + list(at_262k[model]["measurements"]):
             b = m["buffers"]
             rows[m["context_len"]] = {
                 "prefill_tok_s": m["prefill_tokens_per_sec"], "decode_tok_s": m["decode_tokens_per_sec"],
                 "gpu_mib": b["total_gpu_mib"], "kv_mib": b["kv_mib"],
-                "weights_gpu_mib": b["model_gpu_mib"], "weights_ram_mib": b["model_cpu_mib"],
-                "estimated": False}
+                "weights_gpu_mib": b["model_gpu_mib"], "weights_ram_mib": b["model_cpu_mib"]}
         out[model] = rows
-    # Qwen3.8 at 262k was not measured in this series. Same weights, KV grows linearly:
-    # 131k total + another 131k worth of KV cache (FINDINGS.md section 2).
+    # Until 8 Dec 2026 the Qwen3.8 262k value was computed as 131k total + another 131k of KV
+    # cache. Kept next to the measurement so the difference stays visible.
     r = out[Q38][131072]
-    out[Q38][262144] = {"gpu_mib": r["gpu_mib"] + r["kv_mib"], "kv_mib": 2 * r["kv_mib"],
-                        "weights_gpu_mib": r["weights_gpu_mib"], "weights_ram_mib": r["weights_ram_mib"],
-                        "prefill_tok_s": None, "decode_tok_s": None, "estimated": True}
+    out[Q38][262144]["computed_from_131k_mib"] = r["gpu_mib"] + r["kv_mib"]
     return out
 
 
@@ -218,7 +217,7 @@ def footnote(fig, th, text, y=0.02):
     fig.text(0.012, y, text, fontsize=8, color=th["ink2"], va="bottom")
 
 
-def column(ax, x, w, h, color, *, outline=False, th=None):
+def column(ax, x, w, h, color):
     """Column with 4 px rounded data end and square base (drawn after limits are fixed)."""
     from matplotlib.patches import PathPatch
     from matplotlib.path import Path as MPath
@@ -230,11 +229,7 @@ def column(ax, x, w, h, color, *, outline=False, th=None):
     verts = [(l, 0), (l, h - ry), (l, h), (l + rx, h), (r - rx, h), (r, h), (r, h - ry), (r, 0), (l, 0)]
     codes = [MPath.MOVETO, MPath.LINETO, MPath.CURVE3, MPath.CURVE3, MPath.LINETO,
              MPath.CURVE3, MPath.CURVE3, MPath.LINETO, MPath.CLOSEPOLY]
-    if outline:
-        ax.add_patch(PathPatch(MPath(verts, codes), facecolor="none", edgecolor=color,
-                               linewidth=1.5, linestyle=(0, (3, 2))))
-    else:
-        ax.add_patch(PathPatch(MPath(verts, codes), facecolor=color, edgecolor="none"))
+    ax.add_patch(PathPatch(MPath(verts, codes), facecolor=color, edgecolor="none"))
 
 
 def bar_geometry(ax, groups):
@@ -247,8 +242,8 @@ def bar_geometry(ax, groups):
     return w, (w + gap) / 2
 
 
-def grouped(ax, th, labels, values, fmt, ymax, *, err=None, outline=None, missing="not measured"):
-    """values: {model: [v or None per group]}. Labels go above the bar (or above its whisker)."""
+def grouped(ax, th, labels, values, fmt, ymax, *, err=None):
+    """values: {model: [value per group]}. Labels go above the bar (or above its whisker)."""
     n = len(labels)
     ax.set_xlim(-0.6, n - 0.4)
     ax.set_ylim(0, ymax)
@@ -257,12 +252,7 @@ def grouped(ax, th, labels, values, fmt, ymax, *, err=None, outline=None, missin
     for model, sign in ((Q38, -1), (Q4, 1)):
         for i, v in enumerate(values[model]):
             x = i + sign * off
-            if v is None:
-                ax.text(x, ymax * 0.02, missing, rotation=90, ha="center", va="bottom",
-                        fontsize=7.5, color=th["ink2"])
-                continue
-            dashed = bool(outline and outline[model][i])
-            column(ax, x, w, v, th[model], outline=dashed)
+            column(ax, x, w, v, th[model])
             top = v
             if err and err[model][i]:
                 lo, hi = err[model][i]
@@ -357,7 +347,7 @@ def fig_speed(plt, th, pf):
     legend(fig, th, y=0.805)
     footnote(fig, th, "Qwen4 prefill at 8k and 32k: two runs each, spread 4.7–16.0 s; the first run after "
                       "loading likely pays for paging in the Engram table, so the mean\nunderstates Qwen4. "
-                      "Qwen3.8 at 262k was not measured in this series.")
+                      "262k measured in separate runs with the same harness: Qwen4 4/5 Dec, Qwen3.8 8 Dec 2026.")
     return fig
 
 
@@ -366,9 +356,7 @@ def fig_memory(plt, th, pf):
     fig.subplots_adjust(left=0.08, right=0.985, top=0.70, bottom=0.17)
     gib = 1024
     vals = {m: [pf[m][c]["gpu_mib"] / gib for c, _ in CTX] for m in (Q38, Q4)}
-    est = {m: [pf[m][c]["estimated"] for c, _ in CTX] for m in (Q38, Q4)}
-    grouped(ax, th, [l for _, l in CTX], vals,
-            lambda v: f"{v:.1f}", 36, outline=est)
+    grouped(ax, th, [l for _, l in CTX], vals, lambda v: f"{v:.1f}", 36)
     cap = pf["vram_total_mib"] / gib
     ax.axhline(cap, color=th["ink2"], linewidth=1, linestyle=(0, (4, 3)), zorder=0.5)
     ax.text(-0.55, cap + 0.5, f"card: {cap:.1f} GiB", fontsize=8, color=th["ink2"], va="bottom")
@@ -380,8 +368,10 @@ def fig_memory(plt, th, pf):
             f"Lower is better · Qwen4's KV cache is a third of Qwen3.8's, but its weights on the GPU are "
             f"larger ({w4:.1f} vs {w38:.1f} GiB),\nand it keeps another {ram:.1f} GiB in system RAM (Engram table)")
     legend(fig, th, y=0.80)
-    footnote(fig, th, "Ollama buffers (total_gpu_mib), not the whole card. Dashed: Qwen3.8 at 262k computed "
-                      "from 131k plus the extra KV cache, not measured.")
+    left = {m: (pf["vram_total_mib"] - pf[m][262144]["gpu_mib"]) / gib for m in (Q38, Q4)}
+    footnote(fig, th, "Ollama buffers (total_gpu_mib), not the whole card: the desktop and other processes come "
+                      f"on top. At 262k Qwen3.8 leaves {left[Q38]:.1f} GiB\nof the card, Qwen4 {left[Q4]:.1f} GiB. "
+                      "Qwen3.8 at 262k measured 8 Dec 2026, Qwen4 4/5 Dec, same harness and Ollama version.")
     return fig
 
 
@@ -399,6 +389,12 @@ def main() -> None:
               f"min {s[k][Q38]['minutes_total']:.0f}/{s[k][Q4]['minutes_total']:.0f}")
     for r in rows:
         print(f"{r['label']:28s} n={r['n']:3d}  Qwen3.8 {r[Q38]:5.1f}  Qwen4 {r[Q4]:5.1f}  p={r['p']:.2f}")
+    for m in (Q38, Q4):
+        for c, label in CTX:
+            r = pf[m][c]
+            print(f"{m:14s} {label:>4s}  prefill {r['prefill_tok_s']:6.0f}  decode {r['decode_tok_s']:5.1f}  "
+                  f"Ollama GPU {r['gpu_mib']:7.0f} MiB  KV {r['kv_mib']:5.0f}  weights GPU/RAM "
+                  f"{r['weights_gpu_mib']:6.0f}/{r['weights_ram_mib']:5.0f} MiB")
     if "--check" in sys.argv:
         return
     import matplotlib

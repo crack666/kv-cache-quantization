@@ -41,10 +41,11 @@ December 2026. The answer was not the common
 - **A lead only at maximum effort:** with `xhigh` thinking, Qwen4 solves 49 vs 43 (p = 0.07,
   so not proven), at twice its own run time.
 - **Faster only in agent runs with thinking.** Decode is not faster despite 3B active
-  parameters: 125 vs 140 tokens/s. With thinking on it writes less, and its 50 agent tasks take
-  129 instead of 307 minutes.
+  parameters: 125 vs 140 tokens/s at 8k, 55 vs 66 at 262k. With thinking on it writes less, and
+  its 50 agent tasks take 129 instead of 307 minutes.
 - **Hungrier for memory, despite MoE and a three times smaller KV cache.** It holds 4.7 to
-  6.9 GiB more VRAM, plus 10.7 GiB in system RAM.
+  6.9 GiB more VRAM up to 131k context and 1.9 GiB more at 262k (30.7 vs 28.8 GiB), plus
+  10.7 GiB in system RAM. Both fit on the 32 GB card at 262k.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="results/qwen4_probe/figures/swe_bench_solved-dark.png">

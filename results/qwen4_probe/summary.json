@@ -210,8 +210,7 @@
     "gpu_mib": 17818.17,
     "kv_mib": 272.0,
     "weights_gpu_mib": 15339.44,
-    "weights_ram_mib": 682.03,
-    "estimated": false
+    "weights_ram_mib": 682.03
    },
    "32768": {
     "prefill_tok_s": 3499.85,
@@ -219,8 +218,7 @@
     "gpu_mib": 18914.17,
     "kv_mib": 1088.0,
     "weights_gpu_mib": 15339.44,
-    "weights_ram_mib": 682.03,
-    "estimated": false
+    "weights_ram_mib": 682.03
    },
    "131072": {
     "prefill_tok_s": 2221.57,
@@ -228,17 +226,16 @@
     "gpu_mib": 23130.1,
     "kv_mib": 4352.0,
     "weights_gpu_mib": 15339.44,
-    "weights_ram_mib": 682.03,
-    "estimated": false
+    "weights_ram_mib": 682.03
    },
    "262144": {
-    "gpu_mib": 27482.1,
+    "prefill_tok_s": 1625.64,
+    "decode_tok_s": 65.55,
+    "gpu_mib": 29530.1,
     "kv_mib": 8704.0,
     "weights_gpu_mib": 15339.44,
     "weights_ram_mib": 682.03,
-    "prefill_tok_s": null,
-    "decode_tok_s": null,
-    "estimated": true
+    "computed_from_131k_mib": 27482.1
    }
   },
   "Qwen4-35B-A3B": {
@@ -248,8 +245,7 @@
     "gpu_mib": 24848.9,
     "kv_mib": 85.0,
     "weights_gpu_mib": 23290.7,
-    "weights_ram_mib": 10986.57,
-    "estimated": false
+    "weights_ram_mib": 10986.57
    },
    "32768": {
     "prefill_tok_s": 3735.49,
@@ -257,8 +253,7 @@
     "gpu_mib": 25342.33,
     "kv_mib": 340.0,
     "weights_gpu_mib": 23290.7,
-    "weights_ram_mib": 10986.57,
-    "estimated": false
+    "weights_ram_mib": 10986.57
    },
    "131072": {
     "prefill_tok_s": 3390.8,
@@ -266,8 +261,7 @@
     "gpu_mib": 27971.46,
     "kv_mib": 1360.0,
     "weights_gpu_mib": 23290.7,
-    "weights_ram_mib": 10986.57,
-    "estimated": false
+    "weights_ram_mib": 10986.57
    },
    "262144": {
     "prefill_tok_s": 2867.99,
@@ -275,8 +269,7 @@
     "gpu_mib": 31476.45,
     "kv_mib": 2720.0,
     "weights_gpu_mib": 23290.7,
-    "weights_ram_mib": 10986.57,
-    "estimated": false
+    "weights_ram_mib": 10986.57
    }
   },
   "vram_total_mib": 32607.0,
