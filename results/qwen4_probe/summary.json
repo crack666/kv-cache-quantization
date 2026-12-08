@@ -1,0 +1,278 @@
+{
+ "source": "scripts/plot_qwen4_vs_qwen38.py",
+ "models": [
+  "Qwen3.8-27B",
+  "Qwen4-35B-A3B"
+ ],
+ "swe_bench_verified": {
+  "no_thinking": {
+   "Qwen3.8-27B": {
+    "solved": 37,
+    "n": 50,
+    "rate": 0.74,
+    "ci95": [
+     0.6044684262151608,
+     0.8412847256991044
+    ],
+    "minutes_total": 93.87333333333332,
+    "steps_median_solved": 27,
+    "unsolved_by_exit": {
+     "LimitsExceeded": 4,
+     "Submitted": 9
+    }
+   },
+   "Qwen4-35B-A3B": {
+    "solved": 36,
+    "n": 50,
+    "rate": 0.72,
+    "ci95": [
+     0.5833487619095525,
+     0.8252582940118571
+    ],
+    "minutes_total": 115.76666666666667,
+    "steps_median_solved": 40.0,
+    "unsolved_by_exit": {
+     "Submitted": 9,
+     "LimitsExceeded": 5
+    }
+   },
+   "paired_qwen4_vs_qwen38": {
+    "only_qwen4": 6,
+    "only_qwen38": 7,
+    "n": 50,
+    "p": 1.0
+   }
+  },
+  "card_default": {
+   "Qwen3.8-27B": {
+    "solved": 43,
+    "n": 50,
+    "rate": 0.86,
+    "ci95": [
+     0.7381380617631021,
+     0.9304916661082956
+    ],
+    "minutes_total": 307.075,
+    "steps_median_solved": 47,
+    "unsolved_by_exit": {
+     "Submitted": 7
+    }
+   },
+   "Qwen4-35B-A3B": {
+    "solved": 44,
+    "n": 50,
+    "rate": 0.88,
+    "ci95": [
+     0.7619518250454469,
+     0.9438239988188064
+    ],
+    "minutes_total": 128.75333333333333,
+    "steps_median_solved": 23.5,
+    "unsolved_by_exit": {
+     "Submitted": 6
+    }
+   },
+   "paired_qwen4_vs_qwen38": {
+    "only_qwen4": 4,
+    "only_qwen38": 3,
+    "n": 50,
+    "p": 1.0
+   }
+  },
+  "xhigh": {
+   "Qwen3.8-27B": {
+    "solved": 43,
+    "n": 50,
+    "rate": 0.86,
+    "ci95": [
+     0.7381380617631021,
+     0.9304916661082956
+    ],
+    "minutes_total": 307.075,
+    "steps_median_solved": 47,
+    "unsolved_by_exit": {
+     "Submitted": 7
+    }
+   },
+   "Qwen4-35B-A3B": {
+    "solved": 49,
+    "n": 50,
+    "rate": 0.98,
+    "ci95": [
+     0.8950455630610349,
+     0.9964607407674954
+    ],
+    "minutes_total": 258.79833333333335,
+    "steps_median_solved": 41,
+    "unsolved_by_exit": {
+     "KontextVoll": 1
+    }
+   },
+   "paired_qwen4_vs_qwen38": {
+    "only_qwen4": 7,
+    "only_qwen38": 1,
+    "n": 50,
+    "p": 0.0703125
+   }
+  },
+  "qwen38_xhigh_131k_only": {
+   "solved": 39,
+   "n": 50,
+   "minutes_total": 346.705
+  }
+ },
+ "benchmarks": [
+  {
+   "label": "IFEval (prompt strict)",
+   "task": "ifeval",
+   "metric": "prompt_level_strict_acc,none",
+   "note": "541 prompts",
+   "n": 541,
+   "Qwen3.8-27B": 81.33086876155268,
+   "Qwen4-35B-A3B": 80.22181146025878,
+   "only_qwen4": 52,
+   "only_qwen38": 58,
+   "p": 0.6337556480191584
+  },
+  {
+   "label": "MMLU-Pro",
+   "task": "mmlu_pro",
+   "metric": "exact_match,custom-extract",
+   "note": "40 per subject",
+   "n": 560,
+   "Qwen3.8-27B": 77.85714285714286,
+   "Qwen4-35B-A3B": 78.03571428571429,
+   "only_qwen4": 44,
+   "only_qwen38": 43,
+   "p": 1.0
+  },
+  {
+   "label": "Global-MMLU (German)",
+   "task": "global_mmlu_de_gen",
+   "metric": "exact_match,flexible_extract",
+   "note": "285 questions",
+   "n": 285,
+   "Qwen3.8-27B": 89.47368421052632,
+   "Qwen4-35B-A3B": 87.36842105263158,
+   "only_qwen4": 8,
+   "only_qwen38": 14,
+   "p": 0.28627872467041016
+  },
+  {
+   "label": "MGSM (German, rescored)",
+   "task": "mgsm_native_cot_de",
+   "metric": "exact_match,boxed-fett-letzte",
+   "note": "250 problems",
+   "n": 250,
+   "Qwen3.8-27B": 89.2,
+   "Qwen4-35B-A3B": 86.8,
+   "only_qwen4": 7,
+   "only_qwen38": 13,
+   "p": 0.26317596435546875
+  },
+  {
+   "label": "BBH",
+   "task": "bbh_cot_zeroshot",
+   "metric": "exact_match,flexible-extract",
+   "note": "20 per subtask",
+   "n": 540,
+   "Qwen3.8-27B": 90.18518518518519,
+   "Qwen4-35B-A3B": 87.4074074074074,
+   "only_qwen4": 25,
+   "only_qwen38": 40,
+   "p": 0.08168153394154005
+  },
+  {
+   "label": "AIME 2025 (thinking on)",
+   "task": "aime25",
+   "metric": "exact_match,none",
+   "note": "30 problems",
+   "n": 30,
+   "Qwen3.8-27B": 66.66666666666667,
+   "Qwen4-35B-A3B": 80.0,
+   "only_qwen4": 6,
+   "only_qwen38": 2,
+   "p": 0.2890625
+  }
+ ],
+ "throughput_memory": {
+  "Qwen3.8-27B": {
+   "8192": {
+    "prefill_tok_s": 2506.47,
+    "decode_tok_s": 139.91,
+    "gpu_mib": 17818.17,
+    "kv_mib": 272.0,
+    "weights_gpu_mib": 15339.44,
+    "weights_ram_mib": 682.03,
+    "estimated": false
+   },
+   "32768": {
+    "prefill_tok_s": 3499.85,
+    "decode_tok_s": 148.34,
+    "gpu_mib": 18914.17,
+    "kv_mib": 1088.0,
+    "weights_gpu_mib": 15339.44,
+    "weights_ram_mib": 682.03,
+    "estimated": false
+   },
+   "131072": {
+    "prefill_tok_s": 2221.57,
+    "decode_tok_s": 93.58,
+    "gpu_mib": 23130.1,
+    "kv_mib": 4352.0,
+    "weights_gpu_mib": 15339.44,
+    "weights_ram_mib": 682.03,
+    "estimated": false
+   },
+   "262144": {
+    "gpu_mib": 27482.1,
+    "kv_mib": 8704.0,
+    "weights_gpu_mib": 15339.44,
+    "weights_ram_mib": 682.03,
+    "prefill_tok_s": null,
+    "decode_tok_s": null,
+    "estimated": true
+   }
+  },
+  "Qwen4-35B-A3B": {
+   "8192": {
+    "prefill_tok_s": 1110.31,
+    "decode_tok_s": 125.08,
+    "gpu_mib": 24848.9,
+    "kv_mib": 85.0,
+    "weights_gpu_mib": 23290.7,
+    "weights_ram_mib": 10986.57,
+    "estimated": false
+   },
+   "32768": {
+    "prefill_tok_s": 3735.49,
+    "decode_tok_s": 123.02,
+    "gpu_mib": 25342.33,
+    "kv_mib": 340.0,
+    "weights_gpu_mib": 23290.7,
+    "weights_ram_mib": 10986.57,
+    "estimated": false
+   },
+   "131072": {
+    "prefill_tok_s": 3390.8,
+    "decode_tok_s": 88.93,
+    "gpu_mib": 27971.46,
+    "kv_mib": 1360.0,
+    "weights_gpu_mib": 23290.7,
+    "weights_ram_mib": 10986.57,
+    "estimated": false
+   },
+   "262144": {
+    "prefill_tok_s": 2867.99,
+    "decode_tok_s": 55.14,
+    "gpu_mib": 31476.45,
+    "kv_mib": 2720.0,
+    "weights_gpu_mib": 23290.7,
+    "weights_ram_mib": 10986.57,
+    "estimated": false
+   }
+  },
+  "vram_total_mib": 32607.0,
+  "gpu": "NVIDIA GeForce RTX 5090"
+ }
+}

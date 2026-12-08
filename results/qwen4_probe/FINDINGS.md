@@ -39,8 +39,14 @@ an denen es bei 131k gescheitert war. Mit den Standardstufen der Karten steht es
 (p = 1,0); der Vorsprung vom Vorabend kam fast ganz von der Kontextdecke. Qwen4 mit `xhigh`
 löst 49 von 50. Gegen Qwen3.8, ebenfalls `xhigh` und auf den Deckenaufgaben mit 262k, steht
 es 49 zu 43 (p = 0,07), gegen Qwen4 mit `high` 49 zu 44 (p = 0,13). `xhigh` verdoppelt bei
-Qwen4 die Zeit (259 statt 129 min) und bleibt schneller als Qwen3.8 (347 min). Ob die
-Entscheidung vom 05.12. bleibt, entscheidet der Mensch.
+Qwen4 die Zeit (259 statt 129 min) und bleibt schneller als Qwen3.8 (347 min). Die
+Entscheidung vom 05.12. bleibt (Mensch im Chat, 07.12.2026): Neben dem Gleichstand zählt der
+Speicher, denn mit 262k bleibt neben Qwen4 kein Platz für Embedder oder Whisper (§ 8). (Bis
+08.12.2026 stand hier: „Ob die Entscheidung vom 05.12. bleibt, entscheidet der Mensch.“)
+
+**Veröffentlicht 08.12.2026** (kv-cache-quantization#1): englische Zusammenfassung mit
+Diagrammen in [`README.md`](README.md). Alle Zahlen dort rechnet
+`scripts/plot_qwen4_vs_qwen38.py` aus den Rohdaten nach und schreibt sie in `summary.json`.
 
 Neu bewertet wird, sobald ein dichtes Qwen4 erscheint. Auf Hugging Face gab es am
 05.12.2026 nur `Qwen4-35B-A3B` und `-FP8`. Die Harness steht dafür bereit
