@@ -1,8 +1,9 @@
 # Qwen4-35B-A3B vs Qwen3.8-27B on one RTX 5090
 
 **Side study, not part of the thesis.** We measured whether the new MoE model Qwen4-35B-A3B
-should replace the dense Qwen3.8-27B in a local, quantized setup: 4-bit weights, KV cache
-q8_0, Ollama, one 32 GB GPU. Measured 4–7 December 2026.
+should replace the dense Qwen3.8-27B in a local, quantized setup: 4-bit weights (Qwen3.8
+`Q4_K_M`, Qwen4 Unsloth `UD-Q4_K_XL`), KV cache `q8_0` for every run, Ollama, one 32 GB GPU.
+Measured 4–8 December 2026.
 
 The vendor's chart puts Qwen4 well ahead of Qwen3.8-27B in agentic coding, for example +19.6
 points on DeepSWE. The common takeaway is that it beats every earlier Qwen. In our setup it does
@@ -14,14 +15,15 @@ not do so clearly:
   of the differences is significant.
 - **The one lead is a trend, not proof.** Only when Qwen4 also thinks at the highest effort,
   `xhigh`, does it pull ahead: 49 vs 43, p = 0.07. That doubles its time.
-- **Faster at agentic work only when thinking.** Its decode is not faster than the dense 27B
-  (125 vs 140 tokens/s at 8k), despite 3B active parameters. Its prefill at long context is
-  faster, and with thinking on it writes much less, so its 50 agent tasks finish in 129 instead
-  of 307 minutes.
+- **Faster at agentic work only when thinking.** Its decode is not faster than the dense 27B at
+  any context length (125 vs 140 tokens/s at 8k, 55 vs 66 at 262k), despite 3B active
+  parameters. Its prefill at long context is faster (2,868 vs 1,626 tokens/s at 262k), and with
+  thinking on it writes much less, so its 50 agent tasks finish in 129 instead of 307 minutes.
 - **Hungrier for memory, despite MoE and a three times smaller KV cache.** From 8k to 131k
-  context, Ollama holds 4.7 to 6.9 GiB more VRAM for Qwen4. Qwen4 also keeps another 10.7 GiB in
-  system RAM. At 262k context it fills the card: 30.7 of 31.8 GiB, with no room left for an
-  embedding or speech model beside it.
+  context, Ollama holds 4.7 to 6.9 GiB more VRAM for Qwen4. At 262k, Qwen3.8's larger cache
+  catches up and the gap shrinks to 1.9 GiB: 28.8 against 30.7 of 31.8 GiB. Both run entirely on
+  the card at 262k; Qwen3.8 leaves 3.0 GiB, Qwen4 1.1 GiB, before the desktop takes its share.
+  Qwen4 also keeps another 10.7 GiB in system RAM.
 
 Decision for our own use: Qwen3.8-27B stays.
 
@@ -76,33 +78,36 @@ without thinking, but not one of a few points.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/throughput-dark.png">
-  <img src="figures/throughput.png" alt="Prefill and decode tokens per second at 8k, 32k, 131k and 262k context. Decode: Qwen3.8 140, 148, 94; Qwen4 125, 123, 89, 55.">
+  <img src="figures/throughput.png" alt="Prefill and decode tokens per second at 8k, 32k, 131k and 262k context. Prefill: Qwen3.8 2.5k, 3.5k, 2.2k, 1.6k; Qwen4 1.1k, 3.7k, 3.4k, 2.9k. Decode: Qwen3.8 140, 148, 94, 66; Qwen4 125, 123, 89, 55.">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/vram-dark.png">
-  <img src="figures/vram.png" alt="VRAM held by Ollama in GiB at 8k, 32k, 131k and 262k: Qwen3.8 17.4, 18.5, 22.6, about 26.8 computed; Qwen4 24.3, 24.7, 27.3, 30.7. The card has 31.8 GiB.">
+  <img src="figures/vram.png" alt="VRAM held by Ollama in GiB at 8k, 32k, 131k and 262k: Qwen3.8 17.4, 18.5, 22.6, 28.8; Qwen4 24.3, 24.7, 27.3, 30.7. The card has 31.8 GiB.">
 </picture>
 
-| At 131k context | Qwen3.8-27B | Qwen4-35B-A3B |
-|---|---:|---:|
-| weights on the GPU | 15.0 GiB | 22.7 GiB |
-| KV cache, q8_0 | 4.25 GiB | 1.33 GiB |
-| VRAM held by Ollama, total | 22.6 GiB | 27.3 GiB |
-| weights in system RAM | 0.7 GiB | 10.7 GiB (Engram table) |
-| prefill / decode | 2,222 / 94 tokens/s | 3,391 / 89 tokens/s |
+| GiB unless noted | Qwen3.8 131k | Qwen4 131k | Qwen3.8 262k | Qwen4 262k |
+|---|---:|---:|---:|---:|
+| weights on the GPU | 15.0 | 22.7 | 15.0 | 22.7 |
+| KV cache, q8_0 | 4.25 | 1.33 | 8.50 | 2.66 |
+| compute buffers, second KV buffer, vision encoder | 3.4 | 3.2 | 5.4 | 5.3 |
+| **VRAM held by Ollama, total** | **22.6** | **27.3** | **28.8** | **30.7** |
+| weights in system RAM | 0.7 | 10.7 (Engram) | 0.7 | 10.7 (Engram) |
+| prefill / decode, tokens/s | 2,222 / 94 | 3,391 / 89 | 1,626 / 66 | 2,868 / 55 |
+| multi-needle over 5 depths | 5/5 | 5/5 | 5/5 | 5/5 |
 
 Qwen4's KV cache is only a third of Qwen3.8's: 10 attention layers with 2 KV heads, against 16
 layers with 4. Its weights on the GPU are half as large again, though. The smaller cache only
-narrows the gap, from 6.9 GiB at 8k to 4.7 GiB at 131k.
+narrows the gap, from 6.9 GiB at 8k to 4.7 GiB at 131k and 1.9 GiB at 262k.
 
 ## Setup
 
 | | Qwen3.8-27B | Qwen4-35B-A3B |
 |---|---|---|
 | architecture | dense, 64 layers (16 attention, rest Gated DeltaNet) | MoE, 3B active, 40 layers (10 attention with sparse selection, rest Gated DeltaNet), Engram table |
-| weights | Ollama library `qwen3.8:27b`, 4-bit | Unsloth UD-Q4_K_XL GGUF |
-| runtime | Ollama 0.40.21 (llama.cpp b12973), KV cache q8_0, one slot, MTP with 3 drafts | same, MTP with 4 drafts |
+| weights | `Q4_K_M`, Ollama library `qwen3.8:27b` | `UD-Q4_K_XL`, Unsloth's dynamic 4-bit GGUF, keeps some tensors at higher precision. Ollama's metadata says `Q4_K_M` (the GGUF file type) |
+| KV cache | `q8_0` in every run on this page: benchmarks, throughput, agent runs | same |
+| runtime | Ollama 0.40.21 (llama.cpp b12973), one slot, MTP with 3 drafts | same, MTP with 4 drafts |
 | sampling, thinking off | T 0.7, top_p 0.8, top_k 20, presence 1.5 | same |
 | sampling, thinking on | T 1.0, top_p 0.95, top_k 20, presence 0, as on both model cards | same |
 | default effort on the model card | `xhigh` | `high` |
@@ -140,8 +145,11 @@ narrows the gap, from 6.9 GiB at 8k to 4.7 GiB at 131k.
   much of the lead survives in this setup.
 - **Temperature 1 with thinking.** One run per task and mode; a second run would reshuffle
   a few tasks.
-- **Qwen3.8 at 262k** was not measured in the throughput series. Its VRAM in the chart is
-  computed from 131k plus the extra KV cache.
+- **262k was measured in separate runs** with the same harness and Ollama version: Qwen4 in the
+  night of 4/5 December, Qwen3.8 on 8 December. Until 8 December this page showed Qwen3.8 at
+  262k as "not measured", with a VRAM value computed from 131k (26.8 GiB, dashed). The
+  measurement is 2.0 GiB higher: besides the main KV cache, the compute buffers and a second,
+  smaller KV buffer grow with the context too.
 - **Qwen4 is numerically sensitive in llama.cpp.** Any change to the computation path, even a
   different micro-batch size, shifts about 5 % of its top-1 tokens (KLD ≈ 0.015 against 0.0006
   for Qwen3.8). It does not show up in task scores, but it is a reason to prefer task benchmarks

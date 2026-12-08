@@ -7,7 +7,9 @@
 #      bis 131k liegt vor (FINDINGS). Bis 05.12.2026 stand hier, 262k passe nicht in 32 GB
 #      (29,4 GB bei 131k plus 4,3 GB KV). Falsch: 29,4 GB war die ganze Karte samt Desktop,
 #      Ollama selbst belegt 23,1 GB bei 131k, also etwa 27,5 GB bei 262k. Produktion laeuft
-#      so (qwen3.8:27b-ctx256k). Die 262k-Messung fuer Qwen3.8 fehlt deshalb noch.
+#      so (qwen3.8:27b-ctx256k). Die 262k-Messung fuer Qwen3.8 ist am 08.12.2026 einzeln
+#      nachgeholt (raw/*q38-262k*, kv-cache-quantization#3): 29 530 MiB, 2 GiB ueber der
+#      Hochrechnung. Bis dahin stand hier: "Die 262k-Messung fuer Qwen3.8 fehlt deshalb noch."
 #   3. qwen4-ud:35b-a3b-q4_K_XL, KV f16   (zeigt sich die KLD von 0,015 in Aufgaben?)
 #   4. AIME25 mit Denken fuer 1 und 2, falls bis ENDE_UHR Zeit bleibt
 #
