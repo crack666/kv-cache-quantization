@@ -28,6 +28,34 @@ Profiling code and measurement data for the master thesis on KV-Cache quantizati
 
 ---
 
+## Side Study: Qwen4-35B-A3B vs Qwen3.8-27B (not part of the thesis)
+
+We tested whether the new MoE model Qwen4-35B-A3B beats the dense Qwen3.8-27B on one RTX 5090,
+with 4-bit weights and a q8_0 KV cache, measured December 2026. The answer was not the common
+"Qwen4 beats every earlier Qwen":
+
+- **Not clearly smarter.** SWE-bench Verified (50 tasks): 44 vs 43 solved, each at its
+  model-card default. With thinking off it is 36 vs 37. Six standard benchmarks differ by at most
+  3 points, and none of the differences is significant.
+- **A lead only at maximum effort:** with `xhigh` thinking, Qwen4 solves 49 vs 43 (p = 0.07,
+  so not proven), at twice its own run time.
+- **Faster only in agent runs with thinking.** Decode is not faster despite 3B active
+  parameters: 125 vs 140 tokens/s. With thinking on it writes less, and its 50 agent tasks take
+  129 instead of 307 minutes.
+- **Hungrier for memory, despite MoE and a three times smaller KV cache.** It holds 4.7 to
+  6.9 GiB more VRAM, plus 10.7 GiB in system RAM.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="results/qwen4_probe/figures/swe_bench_solved-dark.png">
+  <img src="results/qwen4_probe/figures/swe_bench_solved.png" alt="SWE-bench Verified, 50 tasks solved by thinking mode. Thinking off: Qwen3.8 74 %, Qwen4 72 %. Model-card default: 86 % vs 88 %. Both xhigh: 86 % vs 98 %, p = 0.07.">
+</picture>
+
+The other figures and the method are in
+[`results/qwen4_probe/README.md`](results/qwen4_probe/README.md). Every number there is
+recomputed from the raw files by `scripts/plot_qwen4_vs_qwen38.py`.
+
+---
+
 ## Repository Structure
 
 ```
@@ -49,7 +77,8 @@ Profiling code and measurement data for the master thesis on KV-Cache quantizati
 │   ├── raw/                        # JSON measurement files
 │   │   └── long_context/           # MA phase: 4k–32k context runs
 │   ├── figures/                    # Generated plots (PDF)
-│   └── tables/                     # LaTeX tables
+│   ├── tables/                     # LaTeX tables
+│   └── qwen4_probe/                # Side study Qwen4 vs Qwen3.8 (README, figures, raw data)
 ├── requirements.txt
 ├── environment.yml
 └── README.md
