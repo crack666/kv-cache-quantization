@@ -1,0 +1,39 @@
+# Rohausgabe vom 10.12.2026 (kv-cache-quantization#7), kopiert aus dem Sitzungsprotokoll.
+# Modell qwen4-ud:35b-a3b-ctx256k-denken (UD-Q4_K_XL), num_ctx 262144, KV q8_0, Ollama 0.40.21,
+# RTX 5090, Desktop belegte vorher 1,4 GB der Karte. Karte = nvidia-smi memory.used in MiB.
+# Je Zeile: Akzeptanz-Logzeilen seit Laufbeginn. Die LETZTE gehoert zum Lauf, die erste zum
+# Aufwaermen ("Hallo", 60 Token) bzw. zum vorigen Lauf.
+
+## scripts/ollama/mtp_tiefe_qwen4.py, ca. 18:50 Uhr
+n=4 code: prompt=2307 out=900 133.7 tok/s Karte=31666 ['draft acceptance = 0.34375 (   33 accepted /    96 generated), mean len =  2.32', 'acc per pos = (0.920, 0.360, 0.040, 0.000)', 'draft acceptance = 0.24930 (  448 accepted /  1797 generated), mean len =  2.00', 'acc per pos = (0.658, 0.273, 0.053, 0.011)']
+n=4 deutsch: prompt=7858 out=900 141.0 tok/s Karte=31840 ['draft acceptance = 0.24930 (  448 accepted /  1797 generated), mean len =  2.00', 'acc per pos = (0.658, 0.273, 0.053, 0.011)', 'draft acceptance = 0.28820 (  481 accepted /  1669 generated), mean len =  2.15', 'acc per pos = (0.746, 0.313, 0.079, 0.012)']
+n=2 code: prompt=2307 out=900 172.0 tok/s Karte=31747 ['draft acceptance = 0.57407 (   31 accepted /    54 generated), mean len =  2.15', 'acc per pos = (0.778, 0.370)', 'draft acceptance = 0.49557 (  447 accepted /   902 generated), mean len =  1.99', 'acc per pos = (0.696, 0.295)']
+n=2 deutsch: prompt=7858 out=900 169.1 tok/s Karte=31790 ['draft acceptance = 0.49557 (  447 accepted /   902 generated), mean len =  1.99', 'acc per pos = (0.696, 0.295)', 'draft acceptance = 0.50223 (  450 accepted /   896 generated), mean len =  2.00', 'acc per pos = (0.701, 0.304)']
+n=1 code: prompt=2307 out=900 153.1 tok/s Karte=31818 ['draft acceptance = 0.78788 (   26 accepted /    33 generated), mean len =  1.79', 'acc per pos = (0.788)', 'draft acceptance = 0.69115 (  367 accepted /   531 generated), mean len =  1.69', 'acc per pos = (0.691)']
+n=1 deutsch: prompt=7858 out=900 126.7 tok/s Karte=31820 ['draft acceptance = 0.69115 (  367 accepted /   531 generated), mean len =  1.69', 'acc per pos = (0.691)', 'draft acceptance = 0.78529 (  395 accepted /   503 generated), mean len =  1.79', 'acc per pos = (0.785)']
+n=0 code: prompt=2307 out=900 173.0 tok/s Karte=30437 []
+n=0 deutsch: prompt=7858 out=900 167.2 tok/s Karte=30437 []
+
+## scripts/ollama/mtp_whisper_daneben.py, Ende 19:04 Uhr (Prompt "deutsch", 600 Token Ausgabe)
+## smi = nvidia-smi MiB; Windows = GPU-Adapterspeicher laut Leistungszaehler (dediziert, geteilt)
+Tor: frei
+leer: smi 1412 | Windows 1.433 dediziert, 132 ausgelagert/geteilt
+--- n=0: qwen allein 172.7 tok/s smi 30437 | Windows 30.459 dediziert, 266 ausgelagert/geteilt
+whisper cuda int8_float16 threads=4 beam=5 laden=10.2s rss=1.8GB | a 4.4s->0.16s (Kerne 10.6) | b 5.5s->0.14s (Kerne 11.1) | c 4.4s->0.15s (Kerne 10.6) | lang 26.3s->0.18s (Kerne 9.3)
+   beide geladen: smi 31679 | Windows 31.701 dediziert, 634 ausgelagert/geteilt
+   qwen mit Whisper daneben 162.4 tok/s
+whisper cuda float16 threads=4 beam=5 laden=2.3s rss=1.8GB | a 4.4s->0.14s (Kerne 11.2) | b 5.5s->0.13s (Kerne 12.3) | c 4.4s->0.13s (Kerne 12.1) | lang 26.3s->0.16s (Kerne 10.1)
+   beide geladen: smi 31615 | Windows 31.638 dediziert, 1.274 ausgelagert/geteilt
+   qwen mit Whisper daneben 164.4 tok/s
+--- n=4: qwen allein 161.1 tok/s smi 31780 | Windows 31.802 dediziert, 666 ausgelagert/geteilt
+whisper cuda int8_float16 threads=4 beam=5 laden=4.7s rss=1.8GB | a 4.4s->0.14s (Kerne 12.4) | b 5.5s->0.13s (Kerne 12.6) | c 4.4s->0.14s (Kerne 11.5) | lang 26.3s->0.17s (Kerne 10.0)
+   beide geladen: smi 31819 | Windows 31.843 dediziert, 1.386 ausgelagert/geteilt
+   qwen mit Whisper daneben 149.3 tok/s
+whisper cuda float16 threads=4 beam=5 laden=3.2s rss=1.8GB | a 4.4s->0.14s (Kerne 11.4) | b 5.5s->0.13s (Kerne 12.7) | c 4.4s->0.13s (Kerne 12.3) | lang 26.3s->0.16s (Kerne 10.1)
+   beide geladen: smi 31828 | Windows 31.850 dediziert, 592 ausgelagert/geteilt
+   qwen mit Whisper daneben 160.4 tok/s
+freigegeben (claude-mtp-probe)
+
+## Nach der Umstellung in Produktion (ai-stack#237, ca. 21:45 Uhr): beide Tags draft_num_predict 0
+## 700 Token direkt ueber Ollama, Prompt "Erklaere ausfuehrlich, wie ein Docker-Netzwerk vom Typ bridge funktioniert."
+700 156.4 tok/s   (keine Zeile "draft acceptance" im Log)

@@ -119,7 +119,10 @@ Rohdaten: `raw/` (Harness-JSONs, Schema 2.1, Logs unter `raw/logs/`),
    nahezu voll (Prefill 2 868, Decode 55 tok/s, Needle 5/5). Mit f16-KV muss Ollama
    2,5 GiB Gewichte in den RAM schieben, und der Prefill fällt auf 1 921. Qwen3.8 belegt bei
    262k und q8_0 29 530 MiB (gemessen 08.12.2026: Prefill 1 626, Decode 66 tok/s, Needle
-   5/5), der Abstand schrumpft dort auf 1,9 GiB (Abschnitt 2). (Bis 08.12.2026 stand hier:
+   5/5), der Abstand schrumpft dort auf 1,9 GiB (Abschnitt 2). Alle diese Werte liefen mit
+   MTP (Tiefe 4). Bei Qwen4 bremst MTP: Ohne MTP decodiert es im 262k-Fenster bei Prompts von
+   2–8k Token 167–173 statt 134–161 tok/s und belegt 1,4 GB weniger (Abschnitt 2.1,
+   10.12.2026). (Bis 08.12.2026 stand hier:
    „Qwen3.8 … käme hochgerechnet auf etwa 27 500 MiB; in dieser Reihe ist das nicht gemessen“.)
 4. **In Aufgaben liegen beide Modelle gleichauf** (Abschnitt 5). Ohne Denken zeigt keiner
    der fünf Standard-Benchmarks einen signifikanten Unterschied, mit Denken löst Qwen4 bei
@@ -197,6 +200,49 @@ Qwen4 lagert 10,7 GiB (`model_cpu_mib`) in den RAM aus: das ist die Engram-Tabel
 Ollama als `CPU_Mapped` hält. Der VRAM-Rest neben Qwen4 ist kleiner als der Embedder
 (4,2 GB); Ollama lädt ihn trotzdem daneben (Nachtrag 10.12.2026 im Kopf. Bis dahin stand hier:
 „reicht nicht für den Embedder“).
+
+### 2.1 MTP-Tiefe bei Qwen4 (10.12.2026, kv-cache-quantization#7)
+
+Die Tabelle oben lief mit MTP, `draft_num_predict 4`, wie es der Basis-Tag von Unsloth mitbringt.
+Am 10.12.2026 habe ich die Tiefe gegen die Produktions-Ollama (0.40.21) variiert. Tag
+`qwen4-ud:35b-a3b-ctx256k-denken`, 262k, KV q8_0, `think: high`, 900 Token Ausgabe, je ein Lauf.
+„Code“ ist ein Prompt mit 2 307 Token, „deutsch“ einer mit 7 858 Token. Skript
+`scripts/ollama/mtp_tiefe_qwen4.py`, Rohausgabe `raw/mtp_20261210.txt`.
+
+| `draft_num_predict` | Code tok/s | deutsch tok/s | Akzeptanz Code / deutsch | Akzeptanz je Position (Code) | Karte MiB |
+|---:|---:|---:|---:|---|---:|
+| 4 (bisher) | 133,7 | 141,0 | 25 % / 29 % | 0,66 · 0,27 · 0,05 · 0,01 | 31 666–31 840 |
+| 2 | 172,0 | 169,1 | 50 % / 50 % | 0,70 · 0,30 | 31 747–31 790 |
+| 1 | 153,1 | 126,7 | 69 % / 79 % | 0,69 | 31 818–31 820 |
+| **0 (aus)** | **173,0** | **167,2** | – | – | **30 437** |
+
+- **Ohne MTP ist Qwen4 am schnellsten.** Die Tiefe 4 verschenkt bei der dritten und vierten
+  Position fast jeden Entwurf. n=2 liegt gleichauf mit n=0, n=1 hat zwar die höchste
+  Akzeptanz, ist aber langsamer. Ein Lauf je Zelle, die Streuung ist nicht gemessen. Eine
+  zweite Messung derselben Reihe kam auf 161,1 (n=4) gegen 172,7 tok/s (n=0) (unten).
+- **MTP kostet VRAM**: rund 1,4 GB (30 437 gegen ~31 800 MiB). Der MTP-Kopf und sein Puffer
+  bleiben bei n=0 offenbar ungeladen.
+- Plausible Erklärung, nicht geprüft: Bei 3B aktiven Parametern ist ein Decode-Schritt so billig,
+  dass Entwurf und Prüfung mehr kosten, als die angenommenen Token sparen. Bei dichten Modellen
+  wie Qwen3.8-27B lohnt MTP dagegen: Ohne `draft_num_predict` lag es 40–60 % zurück
+  (`results/ollama_probe/FINDINGS.md`, „Unfairer Modellvergleich“), Produktion fährt dort n=3
+  (ai-stack `docs/INFRASTRUCTURE.md`).
+- Nicht gemessen: sehr voller Kontext (100k+ Token Prompt) und mehrere Läufe je Zelle.
+- **Folge:** Beide Produktions-Tags von Qwen4 laufen seit 10.12.2026 mit `draft_num_predict 0`
+  (ai-stack#237). Danach 700 Token direkt über Ollama: 156,4 tok/s, keine Entwurfszeilen im Log.
+
+**Whisper turbo daneben** (Skript `scripts/ollama/mtp_whisper_daneben.py` mit
+`whisper_bench.py` im Container `ai-stack-whisper:local`; Desktop belegte 1,4 GB):
+
+| Qwen4 | Qwen4 allein | + Whisper int8_float16 | + Whisper float16 | Karte mit beiden (nvidia-smi) |
+|---|---:|---:|---:|---:|
+| n=0 | 172,7 tok/s | 162,4 tok/s | 164,4 tok/s | 31 679 / 31 615 MiB |
+| n=4 | 161,1 tok/s | 149,3 tok/s | 160,4 tok/s | 31 819 / 31 828 MiB |
+
+Whisper erkannte dabei einen kurzen Satz in 0,13–0,16 s. Es passt also neben Qwen4 mit 262k,
+aber nur bei leerem Desktop. Windows meldete bis zu 1,4 GB „geteilt“, ein Teil lag also schon
+im Systemspeicher. Für das Diktat in Hermes läuft deshalb Parakeet auf der CPU
+(ai-stack `docs/PARAKEET.md`).
 
 **Fehlalarm im Qwen4-JSON:** `kv_type_verified: false` stammt aus einer festen
 KiB-je-Token-Tabelle für Qwen3.8. 85 MiB bei 8 192 Token sind 10,6 KiB je Token, und das
@@ -934,7 +980,8 @@ unabhängig von Qwen4.
   Mensch bleibt bei Qwen3.8 und nennt neben dem Gleichstand den Speicher: Mit 262k belegt
   Qwen4 31,5 GB (§ 2), daneben bleibt kein Platz für Embedder oder Whisper (Chat, 07.12.2026).
   Nachgemessen 08.12.2026: Qwen3.8 belegt bei 262k 29,5 GB. Nachgemessen 10.12.2026: Der
-  Embedder läuft neben beiden (Nachträge oben). Whisper ist nicht gemessen.
+  Embedder läuft neben beiden (Nachträge oben). Whisper turbo passt neben Qwen4 mit 262k, wenn
+  der Desktop fast leer ist (§ 2.1, 10.12.2026; bis dahin stand hier: „Whisper ist nicht gemessen“).
   Der Pool `agent` läuft seit 07.12.2026 mit den Werten der Karte (ai-stack#212, § 5.2). Nicht gerechnet: Qwen4 mit
   `xhigh` und 262k auf astropy-13398, der einzigen Aufgabe, die es an der 131k-Decke verlor.
   (Bis 07.12.2026, 11 Uhr, stand hier, offen seien die Entscheidung vom 05.12., der Pool
