@@ -41,7 +41,8 @@ löst 49 von 50. Gegen Qwen3.8, ebenfalls `xhigh` und auf den Deckenaufgaben mit
 es 49 zu 43 (p = 0,07), gegen Qwen4 mit `high` 49 zu 44 (p = 0,13). `xhigh` verdoppelt bei
 Qwen4 die Zeit (259 statt 129 min) und bleibt schneller als Qwen3.8 (347 min). Die
 Entscheidung vom 05.12. bleibt (Mensch im Chat, 07.12.2026): Neben dem Gleichstand zählt der
-Speicher, denn mit 262k bleibt neben Qwen4 kein Platz für Embedder oder Whisper (§ 8). (Bis
+Speicher, denn mit 262k bleibt neben Qwen4 kein Platz für Embedder oder Whisper (§ 8; für den
+Embedder widerlegt, Nachtrag 10.12.). (Bis
 08.12.2026 stand hier: „Ob die Entscheidung vom 05.12. bleibt, entscheidet der Mensch.“)
 
 **Veröffentlicht 08.12.2026** (kv-cache-quantization#1): englische Zusammenfassung mit
@@ -53,9 +54,26 @@ belegt 29 530 MiB, 2 GiB mehr als die bisherige Hochrechnung (27 482 MiB): Mit d
 wachsen auch die Rechenpuffer (+1,5 GiB) und ein zweiter, kleiner KV-Puffer (+0,5 GiB).
 Prefill 1 626, Decode 66 tok/s, Needle 5/5. Der Abstand zu Qwen4 (31 476 MiB) schrumpft bei
 262k damit auf 1,9 GiB. Von den 31,8 GiB der Karte bleiben neben Qwen3.8 3,0 GiB, neben Qwen4
-1,1 GiB, jeweils vor dem Desktop. Der Embedder (4,2 GB) passt also bei 262k neben keins der
-beiden; das Speicherargument der Entscheidung trennt die Modelle bei 262k weniger als
-angenommen. Gewichte in allen Läufen: Qwen3.8 Q4_K_M, Qwen4 UD-Q4_K_XL; KV q8_0.
+1,1 GiB, jeweils vor dem Desktop. Das Speicherargument der Entscheidung trennt die Modelle bei
+262k also weniger als angenommen. Gewichte in allen Läufen: Qwen3.8 Q4_K_M, Qwen4 UD-Q4_K_XL;
+KV q8_0.
+
+**Nachtrag 10.12.2026: Der Embedder läuft bei 262k neben beiden Modellen** (kv-cache-quantization#5).
+Bis dahin stand hier: „Der Embedder (4,2 GB) passt also bei 262k neben keins der beiden.“ Das
+war gerechnet und falsch. Ollama 0.40.21 lädt `qwen3-embedding:4b` (Kontext 2 048) daneben und
+verdrängt nichts: Sein Scheduler sieht nicht den ganzen Bedarf des Chatmodells, und was nicht
+auf die Karte passt, lagert Windows in den gemeinsamen Speicher aus.
+
+| 262k, KV q8_0, Desktop aktiv | Scheduler: frei / Bedarf | erste Embedding-Anfrage | Decode vorher → daneben |
+|---|---|---:|---|
+| Qwen3.8 (Produktions-Log, 09.12.2026) | 12,5 / 2,5 GiB | 4,1 s | nicht gemessen |
+| Qwen4 (10.12.2026) | 6,0 / 2,5 GiB | 15,4 s | 41–49 → 55–61 tok/s |
+
+Vor dem Laden von Qwen4 belegte der Desktop schon 5,2 GB, die Karte war also bereits ohne
+Embedder überbucht. Die zweite Embedding-Anfrage brauchte 7,8 s, danach 0,02–0,03 s. Das höhere
+Tempo mit Embedder heißt nicht, dass er hilft: Vermutlich war die Auslagerung kurz nach dem
+Laden noch nicht eingeschwungen. Je Zustand sind es drei Läufe mit 400 Token. Nicht gemessen:
+Whisper daneben, und wie sich beide Modelle mit Embedder bei vollem Kontext verhalten.
 
 Neu bewertet wird, sobald ein dichtes Qwen4 erscheint. Auf Hugging Face gab es am
 05.12.2026 nur `Qwen4-35B-A3B` und `-FP8`. Die Harness steht dafür bereit
@@ -176,8 +194,9 @@ Der erste Lauf nach dem Laden zahlt vermutlich das Einblenden der Engram-Tabelle
 Der Mittelwert unterschätzt Qwen4 also.
 
 Qwen4 lagert 10,7 GiB (`model_cpu_mib`) in den RAM aus: das ist die Engram-Tabelle, die
-Ollama als `CPU_Mapped` hält. Der VRAM-Rest neben Qwen4 reicht nicht für den Embedder
-(4,2 GB).
+Ollama als `CPU_Mapped` hält. Der VRAM-Rest neben Qwen4 ist kleiner als der Embedder
+(4,2 GB); Ollama lädt ihn trotzdem daneben (Nachtrag 10.12.2026 im Kopf. Bis dahin stand hier:
+„reicht nicht für den Embedder“).
 
 **Fehlalarm im Qwen4-JSON:** `kv_type_verified: false` stammt aus einer festen
 KiB-je-Token-Tabelle für Qwen3.8. 85 MiB bei 8 192 Token sind 10,6 KiB je Token, und das
@@ -755,8 +774,9 @@ KV-Quantisierung damit nahezu kostenlos.
 **Folgerung: der Sweet Spot je Modell** (Gewichte fest in 4 Bit):
 
 - **Qwen3.8: Der KV-Typ ist der Hebel.** Mit q8_0 belegt Ollama bei 262k 29 530 MiB
-  (gemessen 08.12.2026). Das läuft (Produktion), lässt aber neben dem Desktop keinen Platz für
-  den Embedder (4,2 GB). q4_0 senkt den Bedarf auf gerechnet etwa 25 000 MiB (beide KV-Puffer
+  (gemessen 08.12.2026). Das läuft (Produktion), überbucht die Karte aber, sobald neben dem
+  Desktop der Embedder lädt (Nachtrag 10.12.2026; bis dahin: „lässt keinen Platz für den Embedder“).
+  q4_0 senkt den Bedarf auf gerechnet etwa 25 000 MiB (beide KV-Puffer
   auf 18 statt 34 KiB je Token), kostet im Decode rund 4 % und an KLD 0,0032. Dafür spricht die
   Regime-Empfehlung der Arbeit. (Bis 08.12.2026 stand hier für q8_0 „gerechnet etwa
   27 500 MiB“ und für q4_0 „gerechnet etwa 23 400 MiB“.)
@@ -764,7 +784,8 @@ KV-Quantisierung damit nahezu kostenlos.
   q4_0.
 - **Qwen4: Der KV-Typ ist kein Hebel.** Bei 262k spart q4_0 nur 1,3 GB, über einem
   KLD-Boden, der ohnehin schon hoch ist. Den Platz fressen die Gewichte (23,3 GB GPU, dazu
-  11 GB Engram im RAM). **q8_0 bleibt richtig**, und 262k gehen nur ohne Embedder daneben.
+  11 GB Engram im RAM). **q8_0 bleibt richtig**. (Bis 10.12.2026
+  stand hier weiter: „und 262k gehen nur ohne Embedder daneben“, siehe Nachtrag im Kopf.)
 - Nach der Arbeit wäre „Keys q8_0, Values q4_0“ die feinere Wahl, weil der Schaden auf der
   Key-Seite sitzt. Ollama kennt aber nur einen KV-Typ für beide (`OLLAMA_KV_CACHE_TYPE`),
   und der gilt für den ganzen Container. Ein Wechsel auf q4_0 trifft deshalb auch
@@ -912,8 +933,8 @@ unabhängig von Qwen4.
   liegen, gelöscht wird erst unter 60 GB frei auf D: (Mensch im Chat, 07.12.2026). Der
   Mensch bleibt bei Qwen3.8 und nennt neben dem Gleichstand den Speicher: Mit 262k belegt
   Qwen4 31,5 GB (§ 2), daneben bleibt kein Platz für Embedder oder Whisper (Chat, 07.12.2026).
-  Nachgemessen 08.12.2026: Qwen3.8 belegt bei 262k 29,5 GB, der Embedder passt auch daneben
-  nicht (Nachtrag oben).
+  Nachgemessen 08.12.2026: Qwen3.8 belegt bei 262k 29,5 GB. Nachgemessen 10.12.2026: Der
+  Embedder läuft neben beiden (Nachträge oben). Whisper ist nicht gemessen.
   Der Pool `agent` läuft seit 07.12.2026 mit den Werten der Karte (ai-stack#212, § 5.2). Nicht gerechnet: Qwen4 mit
   `xhigh` und 262k auf astropy-13398, der einzigen Aufgabe, die es an der 131k-Decke verlor.
   (Bis 07.12.2026, 11 Uhr, stand hier, offen seien die Entscheidung vom 05.12., der Pool
