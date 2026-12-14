@@ -1,0 +1,4 @@
+% Stub for legacy babel option `ngermanb` to avoid recursion on older TeX Live
+\ProvidesFile{ngermanb.ldf}[2025/10/20 Stub: use ngerman]
+% Intentionally do nothing; bhtThesis.sty already loads babel with [ngerman]
+\endinput

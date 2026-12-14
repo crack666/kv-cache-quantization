@@ -1,0 +1,31 @@
+\chapter{Vollständige Messergebnisse}
+\label{app:measurements}
+
+\section{Modellübersicht}
+
+Tabelle~\ref{tab:model_metrics} fasst die Architekturparameter und Kurtosis-Kennzahlen der fünf evaluierten Modelle zusammen. Die Sortierung erfolgt nach aufsteigender mittlerer Key-Kurtosis, die als Prädiktor für die Quantisierungstoleranz dient (Abschnitt~\ref{subsec:kurtosis}). Die Spalten $\bar{\kappa}_K$ und $\kappa_{K,\max}$ entsprechen $\bar{\kappa}_{\text{Key}}$ und $\kappa_{\max}$ in Tabelle~\ref{tab:kurtosis_summary}; $\bar{\kappa}_V$ ist die analog gebildete mittlere Value-Kurtosis, die im Haupttext nicht verwendet wird. Die Spalte $d_h$ gibt den Regelfall wieder. Bei Gemma-4-E4B führen die vier globalen unter den 24~Layern mit eigenständigen KV-Tensoren beidseitig 512 statt 256 Dimensionen, woraus sich die 56~KiB je Token aus Tabelle~\ref{tab:kv_vram} ergeben.
+
+% Die generierte Tabelle hat neun Spalten; der Standard-Spaltenabstand macht sie
+% breiter als den Satzspiegel. Der Wert gilt nur hier und wird danach zurückgesetzt.
+{\setlength{\tabcolsep}{4pt}
+\input{../results/tables/model_metrics_table.tex}
+}
+
+\section{Profiling-Daten aller Modelle}
+
+Die folgende Tabelle enthält die vollständigen Messergebnisse über fünf Konfigurationen (FP16, INT8-HQQ, INT4-HQQ, INT2-HQQ, INT2-KIVI) und Kontextlängen bis 32768~Tokens. Gemessen wurden: Prefill-Latenz (ms), Decode-Durchsatz (tok/s), KV-Cache-Größe (MB), Perplexität (WikiText-2) und die Perplexitätsänderung gegenüber FP16 ($\Delta\text{PPL}$, vorzeichenbehaftet; negative Werte bedeuten eine Verbesserung).
+
+Die Tabelle ist nach Modell, Kontextlänge und Konfiguration sortiert. FP16 dient als Baseline für die $\Delta\text{PPL}$-Berechnung pro Modell. Die PPL-Spalten wiederholen sich innerhalb eines Modells über alle Kontextlängen, weil die Perplexität einmal je Modell-Konfiguration bei fester Fensterbreite gemessen wird und nicht von der Profiling-Kontextlänge abhängt (Abschnitt~\ref{sec:ppl_protocol}).
+
+\clearpage
+\begin{center}
+\thispagestyle{plain}
+\scriptsize
+
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.1}
+
+\input{../results/tables/profiling_table_all.tex}
+\end{center}
+\clearpage
+\normalsize

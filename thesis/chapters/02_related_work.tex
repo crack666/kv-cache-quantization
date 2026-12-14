@@ -1,0 +1,323 @@
+\chapter{Stand der Forschung}
+\label{chap:related_work}
+
+Dieses Kapitel ordnet die vorliegende Arbeit in den Forschungskontext ein. Abschnitt~\ref{sec:quant_basics} führt Quantisierungsgrundlagen ein, gefolgt von Weight-Quantisierung (Abschnitt~\ref{sec:weight_quant}) als verwandtem, aber unabhängigem Ansatz. Abschnitt~\ref{sec:kv_cache_quant} behandelt den Kern des Forschungsgebiets: existierende Methoden zur KV-Cache-Quantisierung (KIVI, HQQ, Atom, KVQuant) und die Rolle von Massive Activations. Abschnitt~\ref{sec:gqa} diskutiert Grouped-Query Attention als komplementäre Architektur-Optimierung, und Abschnitt~\ref{sec:eval_methods} beschreibt die Evaluationsmethodik. Abschnitt~\ref{sec:gap} identifiziert die Forschungslücke und positioniert den Beitrag dieser Arbeit.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Quantisierung: Grundlagen und Motivation}
+\label{sec:quant_basics}
+
+Large Language Models wie Llama-3~\cite{llama32024}, Mistral-7B~\cite{mistral7b2023} und Qwen2~\cite{qwen2_2024} enthalten Milliarden von Parametern, die typischerweise in FP16 (2 Bytes je Parameter) oder FP32 (4 Bytes je Parameter) gespeichert werden. Ein Modell mit sieben Milliarden Parametern belegt damit rund 13\,GB und füllt das VRAM einer 16-GB-Consumer-GPU bereits ohne KV-Cache nahezu aus. Auf 24-GB-Karten, der Hardwareklasse, für die diese Arbeit ihre Empfehlungen ableitet (Abschnitt~\ref{sec:pareto_results}), bleibt der Spielraum entsprechend knapp.
+
+\textbf{Quantisierung} reduziert die numerische Präzision durch Abbildung auf diskrete Wertebereiche. Die folgenden Reduktionsangaben beziehen sich durchgängig auf FP16:
+\begin{itemize}
+    \item \textbf{INT8:} 8-bit Integer ($-128$ bis $127$), 50\% Speicher-Reduktion
+    \item \textbf{INT4:} 4-bit Integer ($-8$ bis $7$), 75\% Speicher-Reduktion
+    \item \textbf{INT2:} 2-bit Integer ($-2$ bis $1$), 87.5\% Speicher-Reduktion
+\end{itemize}
+
+Die zentrale Herausforderung ist der \textbf{Trade-off zwischen Kompression und Qualität}: Quantisierung auf niedrige Bitbreiten kann die Perplexität deutlich anheben und die Genauigkeit bei konkreten Anwendungsaufgaben senken. Gegen dieses Problem tritt eine ganze Klasse von Verfahren an~\cite{spqr2023,atom2024}. Wie stark die Qualität leidet, hängt dabei vom Modell ab; wie weit die Spanne beim KV-Cache reicht, misst Abschnitt~\ref{sec:ppl_analysis}.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Weight-Quantisierung}
+\label{sec:weight_quant}
+
+Weight-Quantisierung komprimiert die Modellgewichte; die in diesem Abschnitt behandelten Verfahren belassen die Aktivierungen in höherer Präzision. Diese Methoden arbeiten durchweg als \textbf{Post-Training Quantization (PTQ)}, quantisieren also \emph{nach} dem Training ohne erneuten Trainingslauf. Der Grund ist praktisch: Ein erneutes Training erfordert bei Modellen mit Milliarden Parametern erheblichen Rechenaufwand und Zugriff auf geeignete Trainingsdaten, während eine nachträgliche Quantisierung mit wenigen GPU-Stunden auskommt (Abschnitt~\ref{subsec:gptq}).
+
+\subsection{GPTQ: Quantisierung mit der Hesse-Matrix}
+\label{subsec:gptq}
+
+Frantar et al.~\cite{gptq2023} präsentierten GPTQ auf der ICLR 2023. Das Verfahren quantisiert die Gewichte einer Schicht nacheinander und stützt sich dabei auf die Hesse-Matrix (engl.\ \emph{Hessian}, nach dem Mathematiker Ludwig Otto Hesse) des layerweisen Rekonstruktionsfehlers. Sie fasst alle zweiten Ableitungen des Fehlers nach je zwei Gewichten zusammen und beschreibt damit seine Krümmung: Ein Eintrag auf der Diagonale gibt an, wie empfindlich der Fehler auf die Verschiebung eines einzelnen Gewichts reagiert, ein Eintrag außerhalb der Diagonale, wie stark zwei Gewichte zusammenwirken. Ist er groß, lässt sich ein Rundungsfehler beim einen durch eine Korrektur beim anderen teilweise ausgleichen. Genau diese Abhängigkeiten nutzt GPTQ aus. Für den quadratischen Rekonstruktionsfehler einer Schicht hat die Matrix eine einfache Form, $H = 2XX^\top$, wobei $X$ die Eingaben der Schicht auf den Kalibrationsdaten enthält~\cite{gptq2023}. Sie hängt also nur von diesen Eingaben ab und lässt sich je Schicht einmal berechnen. Zugleich ist das der Grund, warum GPTQ Kalibrationsdaten braucht.
+
+Entscheidend ist, wozu GPTQ sie verwendet. Alle Gewichte landen auf derselben Bitbreite, bei GPTQ typischerweise 3 oder 4~Bit. Höher aufgelöste Ausnahmen gibt es nicht. Die Hesse-Matrix bestimmt stattdessen die Reihenfolge der Quantisierung und legt den Fehler, der bei jedem einzelnen Gewicht entsteht, auf die noch unquantisierten Gewichte derselben Schicht um. Jeder Schritt justiert dabei die noch nicht quantisierten Gewichte so nach, dass der bis dahin angefallene Fehler teilweise ausgeglichen wird.
+
+Damit lassen sich Modelle bis 175B Parameter (OPT-175B, BLOOM) in etwa vier GPU-Stunden auf 3--4 Bit bringen, bei vernachlässigbarer Qualitätsdegradation. GPTQ ermöglichte erstmals die Inferenz eines 175B-Modells auf einer einzelnen GPU~\cite{gptq2023}.
+
+\subsection{AWQ: Activation-Aware Weight Quantization}
+
+AWQ von Lin et al.~\cite{awq2024} setzt an einer anderen Stelle an als GPTQ. Ausgangspunkt ist die Beobachtung, dass nicht alle Gewichtskanäle gleich wichtig sind: Schützt man rund ein Prozent von ihnen, sinkt der Quantisierungsfehler erheblich. Welche das sind, verrät nicht die Verteilung der Gewichte, sondern die der Aktivierungen, die durch sie hindurchlaufen.
+
+Das Verfahren bestimmt dazu vorab die mittlere Aktivierungsmagnitude $\|\mathbf{a}_c\|$ je Kanal~$c$, in einem der Quantisierung vorgelagerten Durchlauf über \emph{Kalibrationsdaten}. Damit ist ein kleiner Textausschnitt gemeint, den das Verfahren einmal durch das Modell schickt, um dessen Verhalten zu beobachten. Trainiert wird dabei nichts und am Modell nichts verändert; die Daten liefern allein die Statistik, aus der die Quantisierungsparameter folgen. Ihr Nachteil: Die Parameter passen am besten zu Texten, die diesem Ausschnitt ähneln. Stammen die Texte im späteren Einsatz aus einem anderen Bereich, etwa Programmcode statt Wikipedia-Artikeln, passen sie schlechter. Die so identifizierten Kanäle werden nicht in höherer Präzision gehalten, sondern vor der Quantisierung hochskaliert, mit einer Gegenskalierung an anderer Stelle, sodass die Rechnung äquivalent bleibt. Anschließend gehen \emph{alle} Gewichte uniform auf INT4. Der Verzicht auf Mixed-Precision ist Absicht, weil einheitliche Bitbreiten auf gängiger Hardware effizienter ausführbar sind.
+
+AWQ übertrifft damit bestehende Verfahren auf Sprach\-mo\-del\-lie\-rungs- und Do\-mä\-nen-Benchmarks aus Coding und Mathematik und generalisiert auch auf instruktionsfeinabgestimmte und multimodale Modelle. Die TinyChat-Implementierung erreicht über $3\times$ Inferenz-Speedup gegenüber FP16~\cite{awq2024}. Gegenüber GPTQ entfällt die Berechnung der Hesse-Matrix, und der eben genannte Nachteil der Kalibrationsdaten wiegt weniger schwer. GPTQ justiert die Gewichte so nach, dass die Schicht auf genau diesen Texten möglichst dieselbe Ausgabe liefert wie vor der Quantisierung, und passt sich damit an sie an. AWQ entnimmt ihnen nur, wie groß die Aktivierungen je Kanal im Mittel ausfallen, und diese Kennzahl hängt kaum davon ab, welcher Text durch das Modell läuft. Entsprechend verliert AWQ bei einem Wechsel der Kalibrationsdaten in einen anderen Themenbereich deutlich weniger als GPTQ~\cite{awq2024}.
+
+\subsection{SpQR: Sparse-Quantized Representation}
+
+Dettmers et al.~\cite{spqr2023} kombinieren \textbf{Sparse Outlier Isolation} mit niedriger Bitbreite. SpQR identifiziert 0.5--1\,\% der Gewichte als \emph{Ausreißer} und speichert diese in FP16, während die übrigen auf 3--4~Bit quantisiert werden.
+
+Als Ausreißer bezeichnet man Werte, die weit außerhalb des typischen Wertebereichs liegen. SpQR grenzt sie nicht über ihre Größe ab, sondern über ihre Wirkung: Ausreißer ist, wessen Erhalt in FP16 den Rekonstruktionsfehler der Schicht am stärksten senkt~\cite{spqr2023}. Warum solche Werte überhaupt stören, zeigt ein Zahlenbeispiel, denn bei uniformer Quantisierung bestimmen sie den gesamten Wertebereich: Liegt ein einzelner Wert bei 100, während 99\,\% der Werte zwischen $-1$ und $+1$ liegen, muss das Quantisierungsgitter (bei INT8 sind es 256 Stufen) das gesamte Intervall $[-100, 100]$ abdecken. Die Schrittweite beträgt dann $200/256 \approx 0.78$, und auf das Intervall $[-1, +1]$, in dem fast alle Werte liegen, entfallen davon nur zweieinhalb Stufen: Sämtliche Werte dieses Bereichs werden also auf zwei oder drei unterscheidbare Zahlen abgebildet, während die restlichen 253 Stufen den nahezu leeren Rest des Intervalls abdecken. Outlier-Isolation löst das, indem die Extremwerte separat in hoher Präzision gespeichert werden. Auf diesem Weg erreicht SpQR bei 3--4~Bit je Parameter einen relativen Perplexitätsanstieg unter einem Prozent und bringt ein 33B-Modell auf eine einzelne 24-GB-Karte~\cite{spqr2023}.
+
+Dieselbe Ausreißer-Problematik bestimmt die Quantisierbarkeit des KV-Caches. Die vorliegende Arbeit isoliert Extremwerte allerdings nicht, sondern misst ihre Ausprägung und nutzt sie als Prädiktor (Abschnitt~\ref{sec:kv_distribution}).
+
+\subsection{SqueezeLLM: Dichter und dünnbesetzter Anteil}
+
+Kim et al.~\cite{squeezellm2024} verfolgen einen SpQR verwandten Ansatz und zerlegen die Gewichtsmatrizen in einen dichten und einen dünnbesetzten Anteil. Als Ausreißer gelten dabei zum einen Werte jenseits einer Perzentil-Schwelle der Werteverteilung, zum anderen Gewichte, die nach der Fisher-Information als besonders empfindlich einzustufen sind. Beide Gruppen bleiben in höherer Präzision, während die Mehrheit niedrigbittig und nicht-uniform quantisiert wird.
+
+Für die vorliegende Arbeit ist weniger das Verfahren als sein Umgang mit der Verteilung von Belang: Die Werteverteilung dient dort dazu, einzelne Gewichte auszuwählen, nicht dazu, das Verhalten eines Modells unter Quantisierung vorherzusagen. Abschnitt~\ref{sec:gap} greift diesen Unterschied auf.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{KV-Cache-Quantisierung}
+\label{sec:kv_cache_quant}
+
+Während Weight-Quantisierung die Modellgröße reduziert, adressiert sie nicht das \textbf{Long-Context-Problem}: Der KV-Cache muss zusätzlich zu den Modellgewichten im VRAM gehalten werden und wächst linear mit der Kontextlänge. Bei einem Modell der 7B-Klasse mit Grouped-Query Attention erreicht der FP16-Cache bei 32k~Tokens die Größenordnung mehrerer Gigabyte und steht damit neben den Modellgewichten. Werden die Gewichte ihrerseits quantisiert, verschiebt sich das Verhältnis zugunsten des Caches, denn er bleibt in FP16 und wächst weiter mit der Kontextlänge. Die vorliegende Arbeit hält die Gewichte durchgängig in FP16, um den Quantisierungseffekt isoliert zu messen (Abschnitt~\ref{sec:abgrenzung}). Die konkreten Größen misst Kapitel~\ref{chap:results}. KV-Cache-Quantisierung ergänzt die Weight-Quantisierung, ohne von ihr abzuhängen.
+
+\subsection{Attention und die Entstehung des KV-Caches}
+\label{subsec:attention}
+
+Der KV-Cache ist kein eigenständiger Entwurf, sondern ein Nebenprodukt der Attention-Rechnung. Da die folgenden Abschnitte durchgängig auf ihre Bestandteile Bezug nehmen, führt dieser Abschnitt sie kurz ein. Die ausführliche Darstellung findet sich bei Vaswani et al.~\cite{vaswani2017attention}.
+
+Ein Transformer-Block bildet jedes Token seiner Eingabe über drei gelernte lineare Abbildungen auf drei Vektoren ab: einen \emph{Query}, einen \emph{Key} und einen \emph{Value}. Anschaulich formuliert der Query die Frage, welche Information das Token sucht, der Key die Antwort, welche Information es anbietet, und der Value trägt den Inhalt, der bei einer Übereinstimmung weitergereicht wird. Die Ausgabe entsteht als gewichtete Summe der Values, wobei sich die Gewichte aus der Ähnlichkeit von Query und Key ergeben:
+
+\begin{equation}
+\text{Attention}(Q, K, V) = \operatorname{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}}\right) V
+\label{eq:attention}
+\end{equation}
+
+Dabei fasst $Q$ die Query-Vektoren aller Positionen zeilenweise zu einer Matrix zusammen, $K$ und $V$ entsprechend. Das Produkt $QK^\top$ enthält für jedes Paar aus Query- und Key-Position einen Ähnlichkeitswert. Die Division durch $\sqrt{d_k}$, die Wurzel aus der Dimension der Key-Vektoren, hält diese Werte in einem Bereich, in dem die Softmax-Funktion nicht sättigt. Bei einer Sequenz der Länge $N$ ist $QK^\top$ eine $N \times N$-Matrix. Ob sie tatsächlich im Speicher angelegt wird, hängt vom eingesetzten Attention-Kernel ab und ist für den Speicherbedarf folgenreich.
+
+Wie diese Bestandteile in der Inferenz zusammenspielen und wo dabei der KV-Cache entsteht, zeigt Abbildung~\ref{fig:pipeline}. Sie markiert zugleich die beiden Stellen, an denen diese Arbeit und ihre Vorarbeiten~\cite{behr2026kvquant,behr2026backends} ansetzen. Die beiden folgenden Absätze gehen die Einzelteile durch.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    font=\small,
+    >=Latex,
+    node distance=6mm and 10mm,
+    box/.style={draw, rounded corners, thick, align=center,
+                minimum width=24mm, minimum height=9mm, fill=white},
+    op/.style={box, fill=black!5},
+    data/.style={box, fill=black!2},
+    cache/.style={box, fill=black!8, minimum height=34mm,
+                 minimum width=46mm},
+    optbox/.style={draw, rounded corners, densely dashed, thick,
+                   inner sep=5pt},
+    optlabel/.style={font=\scriptsize\bfseries, fill=white, inner sep=1.5pt}
+  ]
+
+  %% ===== Prefill (links) =====
+  \node[data] (tokens) {Input Tokens\\(Prompt)};
+  \node[op, below=of tokens] (embed_p) {Embedding +\\Pos.~Encoding};
+  \node[op, below=of embed_p] (proj_p) {Linear Proj.\\$\rightarrow Q, K, V$};
+  \node[op, below=of proj_p] (attn_p)
+    {$\operatorname{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}}\right)\!V$};
+  \node[op, below=of attn_p] (ffn_p) {FFN + Output\\Projection};
+
+  \draw[->, thick] (tokens) -- (embed_p);
+  \draw[->, thick] (embed_p) -- (proj_p);
+  \draw[->, thick] (proj_p) -- (attn_p);
+  \draw[->, thick] (attn_p) -- (ffn_p);
+
+  %% ===== KV-Cache (Mitte) =====
+  \node[cache, right=17mm of proj_p, yshift=-7mm] (kv) {};
+  \node[anchor=north, font=\small] at ([yshift=-2.5mm]kv.north) {KV-Cache};
+
+  %% Skizze der Tensorstruktur: je ein Raster fuer K und V, die vordere
+  %% Ebene traegt Tokens und Kanaele, die versetzten dahinter die Heads.
+  \begin{scope}[shift={([yshift=-21mm]kv.north)},
+                every node/.style={font=\tiny},
+                plane/.style={draw=black!45},
+                grid front/.style={fill=white, draw=black!75},
+                axis/.style={-{Latex[length=1.2mm]}, black!55}]
+    \foreach \cx/\lab in {-0.85/$K$, 0.85/$V$} {
+      \draw[plane] (\cx-0.40,-0.25) rectangle (\cx+0.80,0.65);
+      \draw[plane] (\cx-0.50,-0.35) rectangle (\cx+0.70,0.55);
+      \path[grid front] (\cx-0.60,-0.45) rectangle (\cx+0.60,0.45);
+      %% unterste Zeile: das zuletzt angehaengte Token
+      \path[fill=bhtBlue!25] (\cx-0.60,-0.45) rectangle (\cx+0.60,-0.15);
+      \foreach \dx in {-0.20,0.20}
+          \draw[black!45] (\cx+\dx,-0.45) -- (\cx+\dx,0.45);
+      \foreach \dy in {-0.15,0.15}
+          \draw[black!45] (\cx-0.60,\dy) -- (\cx+0.60,\dy);
+      \node[anchor=south] at (\cx,0.72) {\lab};
+      %% Tiefenachse: 45 Grad, durch die Ecken der drei Ebenen
+      \draw[axis] (\cx+0.60,0.45) -- (\cx+0.90,0.75);
+    }
+    %% Drei Achsen, Richtungen wie in Abbildung~\ref{fig:mechanismus_schema}:
+    %% Tokens nach unten, Kanaele nach rechts, Heads in die Tiefe.
+    \draw[axis] (-1.58,0.45) -- (-1.58,-0.45);
+    \node[rotate=90, anchor=south] at (-1.72,0) {Tokens ($N$)};
+    \draw[axis] (-1.45,-0.56) -- (-0.25,-0.56);
+    \node[anchor=north west] at (-1.45,-0.62) {Feature-Kanäle ($d_k$)};
+    \node[anchor=south] at (0,0.95) {KV-Heads ($h_{\text{KV}}$)};
+  \end{scope}
+
+
+  \draw[->, thick] (proj_p.east) -- (kv.west |- proj_p)
+    node[midway, above, font=\tiny, align=center] {$K, V$\\schreiben}
+    node[midway, below, font=\tiny] {quantisieren};
+
+  %% ===== Decode (rechts) =====
+  \node[data, right=17mm of kv, yshift=38mm] (newtok) {Neues Token\\$x_t$};
+  \node[op, below=of newtok] (embed_d) {Embedding +\\Pos.~Encoding};
+  \node[op, below=of embed_d] (proj_d) {Linear Proj.\\$\rightarrow q_t, k_t, v_t$};
+  \node[op, below=of proj_d] (attn_d) {Attention\\($q_t$ vs.\ Cache)};
+  \node[op, below=of attn_d] (ffn_d) {FFN + Output\\Projection};
+  \node[data, below=of ffn_d] (out) {Nächstes\\Token $x_{t+1}$};
+
+  \draw[->, thick] (newtok) -- (embed_d);
+  \draw[->, thick] (embed_d) -- (proj_d);
+  \draw[->, thick] (proj_d) -- (attn_d)
+    node[midway, right=0.5mm, font=\tiny] {$q_t$};
+  \draw[->, thick] (attn_d) -- (ffn_d);
+  \draw[->, thick] (ffn_d) -- (out);
+
+  \draw[->, thick] (proj_d.west) -- (kv.east |- proj_d)
+    node[midway, above, font=\tiny, align=center] {$k_t, v_t$\\anhängen}
+    node[midway, below, font=\tiny] {quantisieren};
+  \draw[->, thick] (kv.east |- attn_d) -- (attn_d.west)
+    node[midway, above, font=\tiny, align=center] {$K_{\leq t}, V_{\leq t}$\\lesen}
+    node[midway, below, font=\tiny] {dequantisieren};
+
+  % Autoregressive Schleife
+  \draw[->, thick, densely dotted] (out.east) -- ++(8mm,0) |- (newtok.east);
+
+  %% ===== Ansatzpunkte: grau die Vorarbeit, blau diese Arbeit =====
+  \begin{scope}[on background layer]
+    \node[optbox, draw=black!70, fill=black!3, fit=(attn_p)] (attbox) {};
+  \end{scope}
+  \node[optlabel, above left=-1mm and -1mm of attbox.north east]
+    {\textsc{Attention-Backend}};
+
+  \begin{scope}[on background layer]
+    \node[optbox, draw=bhtBlue, fill=black!3, fit=(kv)] (kvbox) {};
+  \end{scope}
+  \node[optlabel, above=-1mm of kvbox.north, text=bhtBlue]
+    {\textsc{KV-Cache-Quant.}};
+
+  %% ===== Phasen =====
+  \node[above=3mm of tokens, font=\bfseries, align=center]
+    {Prefill-Phase\\[-1pt]{\scriptsize(rechengebunden)}};
+  \node[above=3mm of newtok, font=\bfseries, align=center]
+    {Decode-Phase\\[-1pt]{\scriptsize(speichergebunden)}};
+
+  \end{tikzpicture}
+  \caption[Entstehung und Beanspruchung des KV-Caches in der Inferenz]{Wo der KV-Cache entsteht und wie ihn die beiden Phasen unterschiedlich beanspruchen. Der Kasten zeigt seinen Aufbau: je ein Tensor für $K$ und $V$ über Tokens, Feature-Kanäle und KV-Heads, in jedem der $L$~Layer, wobei jede gezeichnete Matrix zu einem KV-Head gehört. Die getönte Zeile ist das zuletzt angehängte Token. Der Prefill legt den Cache einmal an, der Decode ergänzt ihn je Token und liest ihn in jedem Layer erneut. Quantisiert wird deshalb beim Schreiben, dequantisiert bei jedem Lesen, jeweils zwischen FP16 und INT8, INT4 oder INT2. Neue Tokens liegen zunächst unquantisiert im Residualpuffer (Abschnitt~\ref{subsec:residual_buffer}). Der Cache ist damit ein Erzeugnis der Decode-Phase, der diese Arbeit gilt, während eine eigene Vorarbeit~\cite{behr2026backends} den Attention-Kernel des Prefills untersucht hat (Abschnitt~\ref{sec:kernel_verification}). Durchsatz kostet die Quantisierung gleichwohl in beiden Phasen (Abschnitt~\ref{subsec:overhead}).}
+  \label{fig:pipeline}
+\end{figure}
+
+\textbf{Heads und Feature-Kanäle:} Die Rechnung läuft nicht einmal, sondern parallel in mehreren \emph{Heads}. Jeder Head verfügt über eigene lineare Abbildungen und damit über eigene Query-, Key- und Value-Vektoren der Dimension $d_k$. Ihre Ausgaben werden anschließend aneinandergehängt. Die einzelnen Dimensionen eines solchen Vektors heißen im Folgenden \emph{Feature-Kanäle}. Ein Key-Tensor eines Layers hat damit drei Achsen -- Tokens, Heads und Feature-Kanäle --, und die beiden Achsen, entlang derer sich später quantisieren lässt, sind die erste und die letzte.
+
+\textbf{Woraus der Cache entsteht:} Bei der autoregressiven Generierung kommt in jedem Schritt genau ein Token hinzu, während die Keys und Values aller vorangegangenen Tokens unverändert bleiben. Sie in jedem Schritt neu zu berechnen wäre reine Wiederholung. Stattdessen werden sie gespeichert, und dieser Speicher ist der KV-Cache. Die Queries fallen nicht darunter, denn benötigt wird stets nur der des aktuellen Tokens. Der Cache umfasst folglich zwei Tensoren je Layer, deren Größe unmittelbar aus Sequenzlänge, Layerzahl, Head-Zahl und Head-Dimension folgt (Gleichung~\ref{eq:kv_theory}). Er wächst linear mit der Kontextlänge, und weil er über die gesamte Generierung belegt bleibt, wird er bei langen Kontexten zum Speicherproblem, das diese Arbeit behandelt.
+
+
+\needspace{5\baselineskip}
+
+\subsection{KIVI: Asymmetrische 2-Bit-Quantisierung}
+\label{sec:kivi}
+
+Liu et al.~\cite{kivi2024} präsentierten KIVI, eine ohne Kalibrationsdaten und ohne Nachtraining arbeitende (\emph{tuning-free}) Methode für 2-bit KV-Cache-Kompression (ICML 2024).
+
+Der Ausgangspunkt ist, dass Key- und Value-Cache unterschiedliche Ausreißerstrukturen zeigen. Daraus leitet KIVI die Quantisierungsachse ab, also die Frage, welche Werte sich einen Skalierungsfaktor teilen: entweder alle Feature-Kanäle eines Tokens (\emph{per-Token}) oder alle Tokens eines Kanals (\emph{per-Channel})~\cite[S.~2]{kivi2024}.
+\begin{itemize}
+    \item \textbf{Keys:} wenige feste Kanäle tragen sehr große Beträge, daher per-Channel-Quantisierung
+    \item \textbf{Values:} kein erkennbares Ausreißer-Muster; die Autoren zeigen experimentell dennoch, dass nur per-Token quantisiert werden darf~\cite[S.~2]{kivi2024}. Eine Erklärung dafür liegt nahe: Der Value-Cache geht als gewichtete Summe in die Attention-Ausgabe ein, wirkt dort also als Mischer über Tokens hinweg. Eine per-Token-Gruppierung hält den Quantisierungsfehler innerhalb des jeweiligen Tokens; eine kanalweise Gruppierung würde ihn über die Token-Grenze hinweg verteilen, sodass die Quantisierung eines Tokens die Ausgabe der übrigen beeinflusst
+\end{itemize}
+
+Der \emph{Zero-Point} ist dabei der Versatz, um den eine Gruppe vor der Rundung verschoben wird, damit ihr kleinster Wert auf null fällt. Das Minimum ist dabei kein Kompromiss, sondern die Bedingung dafür, dass alle Werte der Gruppe im darstellbaren Bereich landen: Die affine Abbildung bildet $[\min, \max]$ auf die verfügbaren Stufen ab, und ein am Mittelwert oder Median ausgerichteter Versatz ließe die Werte unterhalb davon außerhalb des Gitters liegen. Ohne Zero-Point läge das Gitter symmetrisch um den Ursprung und verschenkte bei schiefen Verteilungen einen Teil seiner Stufen. Das \emph{asymmetrisch} im Titel der Arbeit bezieht sich nicht auf diese Wahl, denn den Zero-Point führt KIVI auf beiden Cache-Seiten gleichermaßen mit. Gemeint ist die ungleiche Achsenwahl für Keys und Values. Die vorliegende Arbeit übernimmt diesen Sprachgebrauch: \emph{asymmetrisch} heißt hier, dass Keys und Values entlang verschiedener Achsen quantisiert werden, \emph{symmetrisch} entsprechend, dass beide Seiten gleich behandelt werden. Über den Zero-Point sagen beide Bezeichnungen nichts aus. Er wird in allen Konfigurationen dieser Arbeit mitgeführt.
+
+Warum die Achse überhaupt einen Unterschied macht, lässt sich an den beiden Fällen ablesen. Bei per-Token-Quantisierung teilen sich die Feature-Kanäle eines Tokens einen Skalierungsfaktor, sodass ein einzelner Ausreißerkanal ihn für alle übrigen aufbläht. Bei per-Channel-Quantisierung erhält jeder Kanal eigene Parameter, und der Fehler bleibt auf den Ausreißerkanal beschränkt. Die zugrunde liegende affine Quantisierung mit Skalierungsfaktor und Zero-Point führt Abschnitt~\ref{subsec:linear_quant} formal ein.
+
+Auf Llama-2-7B berichten die Autoren mit 2-Bit-Cache eine Degradierung unter einem Prozent über acht Long-Context-Tasks sowie eine Reduktion des Speicher-Peaks um den Faktor 2.6, die größere Batches und einen zwei- bis dreifachen Durchsatz erlaubt~\cite[S.~1--2, S.~9]{kivi2024}. Kalibrationsdaten oder ein Nachtraining sind dafür nicht nötig.
+
+KIVI ist damit die Grundlage der asymmetrischen Konfiguration dieser Arbeit. Übernommen wird allein die Achsenstrategie, nicht die Referenzimplementierung. Abschnitt~\ref{sec:kivi_results} stellt sie der einheitlichen Achse gegenüber.
+
+\subsection{HQQ: Kalibrierungsfreie Quantisierung}
+\label{sec:hqq_related}
+
+HQQ (Half-Quadratic Quantization) von Badri und Shaji~\cite{hqq2023} ist kein KV-Cache-Verfahren im engeren Sinn, sondern ein allgemeines Quantisierungs-Backend, das in HuggingFace Transformers als Cache-Implementierung verfügbar ist. Es dient dieser Arbeit als Grundlage aller Messungen und wird deshalb hier eingeordnet.
+
+Die üblichen Verfahren bestimmen Skalierungsfaktor und Zero-Point analytisch aus Minimum und Maximum einer Gruppe. HQQ hält den Skalierungsfaktor fest und optimiert stattdessen den Zero-Point numerisch, wobei nicht der quadratische Rekonstruktionsfehler minimiert wird, sondern eine $\ell_p$-Norm mit $p < 1$. Die $\ell_p$-Norm misst den Fehler als $\bigl(\sum_i |e_i|^p\bigr)^{1/p}$. Für $p = 2$ ist das der gewohnte quadratische Fehler, für $p < 1$ gehen große Einzelfehler darin nur noch abgeschwächt ein. Der Unterschied ist für Ausreißer wesentlich: Ein quadratischer Fehler wird von den größten Abweichungen dominiert, sodass einzelne Extremwerte die Parameter bestimmen; die $\ell_p$-Norm gewichtet sie unterproportional. Das entstehende nicht-konvexe Problem löst ein Half-Quadratic-Verfahren, das über eine Hilfsvariable in zwei abwechselnd geschlossen lösbare Teilprobleme zerfällt.
+
+Anders als GPTQ und AWQ benötigt HQQ weder Kalibrationsdaten noch einen Optimierungslauf über einen Datensatz. Für Laufzeitdaten wie den KV-Cache ist das Voraussetzung, weil dessen Verteilung erst zur Inferenzzeit entsteht. Und anders als KIVI legt HQQ die Quantisierungsachse nicht fest, sondern führt sie als Parameter. Das ist die Grundlage dafür, dass diese Arbeit die Achse kontrolliert wechseln kann (Abschnitt~\ref{sec:mechanismus_results}).
+
+\subsection{Atom: Mixed-Precision mit Outlier-Kanälen}
+
+Zhao et al.~\cite{atom2024} stellen Atom vor, eine Low-Bit-Quantisierungsmethode für durchsatzorientiertes LLM-Serving (MLSys 2024).
+
+Atom kombiniert 4-Bit-Quantisierung von Gewichten und Aktivierungen (W4A4) mit einem Mixed-Precision-Schema: Die wenigen Kanäle mit Ausreißerwerten werden identifiziert, umsortiert und in INT8 gehalten, während die reguläre Mehrheit auf INT4 geht. Eine feingranulare Gruppen-Quantisierung senkt den Genauigkeitsverlust zusätzlich, und auch der KV-Cache wird niedrigbittig mit Zero-Point quantisiert, um den Speicherbedarf beim Batching zu drücken.
+
+Der Gewinn liegt im Durchsatz: Bis zu $7.7\times$ gegenüber FP16 und $2.5\times$ gegenüber INT8, bei vernachlässigbarem Genauigkeitsverlust~\cite{atom2024}. Möglich wird das, weil INT4-Tensor-Operatoren moderner GPUs ausgeschöpft werden, die gängige 8-Bit-Schemata ungenutzt lassen. Die Behandlung der Ausreißer hält dabei die Genauigkeit trotz aggressiver Kompression.
+
+Atoms Fokus liegt damit auf dem Serving-Durchsatz durch niedrigbittige \emph{Berechnung} mit kanalweiser Ausreißerbehandlung. Den KV-Cache quantisiert Atom zwar mit, aber nur als einen von vier Bausteinen und nach einem festen Schema, um Speicher für größere Batches freizumachen. Ob und warum verschiedene Modelle diese Quantisierung unterschiedlich gut vertragen, untersucht Atom nicht. Genau dieser Frage geht die vorliegende Arbeit nach.
+
+\subsection{KVQuant: Non-Uniform Quantisierung}
+
+Hooper et al.~\cite{hooper2024kvquant} stellen KVQuant vor, das nicht-uniforme Datentypen und Pre-RoPE-Quantisierung nutzt. Die Kernbeobachtung: Vor der Rotary-Position-Embedding-Trans\-for\-ma\-ti\-on (RoPE)~\cite{rope2024} sind die Ausreißer der Key-Tensoren auf wenige feste Kanäle konzentriert. RoPE mischt Kanalpaare positionsabhängig, wodurch die Ausreißer-Magnituden über die Kanäle hinweg unregelmäßig werden und die kanalweise Quantisierung ihren Angriffspunkt verliert. KVQuant quantisiert daher \emph{vor} der RoPE-Anwendung.
+
+Die vorliegende Arbeit quantisiert dagegen nach der Positionskodierung, wie es die Standard-Pipeline von HuggingFace Transformers vorsieht, und wertet die dort vorliegenden Verteilungen als Diagnosewerkzeug aus. Welche Kennzahlen dafür erhoben werden, beschreibt Abschnitt~\ref{sec:kv_distribution}; was die Messung nach der Positionskodierung für ihre Deutung bedeutet, ordnet Abschnitt~\ref{sec:limitations} ein.
+
+\subsection{Massive Activations}
+\label{subsec:massive_activations}
+
+Sun et al.~\cite{sun2024massive} identifizieren \emph{Massive Activations}: einzelne Werte in den Hidden States, also den Ausgaben der Transformer-Blöcke zwischen den Layern, die mehrere Größenordnungen über den übrigen liegen, bei LLaMA2-7B rund das $10^4$-fache des Medians. Sie treten an festen Feature-Dimensionen auf und dort bei bestimmten Tokens, meist dem ersten Token oder dem ersten Satzzeichen einer Sequenz. Ihr Betrag bleibt über verschiedene Eingaben hinweg nahezu konstant, und ihre Anzahl ist sehr klein (bei LLaMA2-7B höchstens vier je Hidden State).
+
+Zwei Eingriffe zeigen, wozu sie dienen: Auf null gesetzt, explodiert die Perplexität; durch ihren Mittelwert ersetzt, ändert sich praktisch nichts. Entscheidend ist also ihre bloße Anwesenheit als konstanter Wert, nicht ein eingabeabhängiger Inhalt. Ihre Wirkung besteht darin, die Attention auf die zugehörigen Tokens zu konzentrieren. In der Literatur heißt dieses Muster \emph{Attention Sink}~\cite{xiao2024streamingllm}. Dass es sich dabei um einen Ersatzmechanismus handelt, zeigt ein weiterer Befund von Sun et al.: Trainiert man ein Modell von vornherein mit zusätzlichen, frei lernbaren Key- und Value-Vektoren, die zu keinem Eingabetoken gehören, entstehen die massiven Aktivierungen gar nicht erst. Es handelt sich damit um einen Eingriff im Pretraining und nicht um ein Verfahren, das sich auf ein fertiges Modell anwenden ließe.
+
+Gegenstand der Untersuchung sind damit die Hidden States, nicht der KV-Cache. Ob die Key-Tensoren ähnlich schwer besetzte Verteilungsränder aufweisen, prüft Abschnitt~\ref{sec:kv_dist_results}; ob die Extremwerte dort ebenfalls in wenigen festen Kanälen sitzen, bleibt offen, denn eine Lokalisierung nach Kanal und Token nimmt diese Arbeit nicht vor.
+
+Für die vorliegende Arbeit liefert der Befund eine naheliegende Erklärung dafür, warum Modelle mit ausgeprägten Extremwerten unter Quantisierung stärker leiden sollten: Die Extremwerte bestimmen den Quantisierungsbereich und lassen für die Mehrheit der Werte weniger Auflösung übrig. Ob diese Erklärung trägt, prüft Abschnitt~\ref{sec:mechanismus_results} experimentell.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\needspace{5\baselineskip}
+\section{Architektur-Optimierungen: Grouped-Query Attention}
+\label{sec:gqa}
+
+Ainslie et al.~\cite{grouped_query_attention2023} präsentierten GQA (Grouped-Query Attention) auf der EMNLP 2023. GQA ist eine \textbf{Architektur-Änderung}, keine Quantisierungsmethode, für die Einordnung dieser Arbeit aber wesentlich.
+
+In der klassischen Multi-Head Attention besitzt jeder Query-Head eigene Key- und Value-Heads. Bei $h$ Query-Heads entstehen also $h$ Sätze von Key- und Value-Vektoren, die alle im Cache landen. GQA lässt stattdessen je $g$ Query-Heads einen gemeinsamen KV-Head nutzen, sodass nur noch $h/g$ davon übrig bleiben. Bei Mistral-7B mit 32 Query- und 8 KV-Heads ergibt das ein Verhältnis von 4:1 und einen viermal kleineren Cache, ohne dass ein einziges Bit quantisiert würde.
+
+Die klassische Multi-Head Attention ist darin als Grenzfall enthalten: Behält jeder Query-Head seinen eigenen KV-Head, ist $g = 1$, und teilen sich umgekehrt alle Query-Heads einen einzigen, ist man bei der Multi-Query Attention~\cite{grouped_query_attention2023}. Das Verhältnis $g$ ist damit auch für Architekturen ohne GQA erklärt und beträgt bei Multi-Head Attention 1:1. Wenn diese Arbeit es als Kennzahl über Modelle hinweg vergleicht (Abschnitt~\ref{sec:kurtosis_predictor}), ist das der Grund: Es bleibt auch dort definiert, wo die Architektur den Namen GQA nicht trägt.
+
+GQA ist inzwischen Standard in modernen LLMs (Llama-3~\cite{llama32024}, Mistral~\cite{mistral7b2023}, Qwen~\cite{qwen2_2024}). Die Quantisierung setzt darauf auf und bringt nominell noch einmal einen Faktor zwei (INT8) bis acht (INT2). Wie viel davon in der Praxis ankommt, misst Abschnitt~\ref{sec:kv_compression}.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Evaluationsmethodik}
+\label{sec:eval_methods}
+
+Wie gut ein quantisiertes Modell noch arbeitet, lässt sich auf zwei Arten prüfen: an der Sprachmodellierung selbst oder an einer Aufgabe, die das Modell lösen soll. Diese Arbeit nutzt beide Wege, weil ihre Urteile auseinanderfallen können und die Wahl der Metrik damit über die vertretbare Bitbreite mitentscheidet. Die folgenden Abschnitte stellen die eingesetzten Verfahren vor. Das zugehörige Messprotokoll steht in Kapitel~\ref{chap:methodik}.
+
+\subsection{Perplexität als intrinsische Metrik}
+
+Perplexität (PPL) misst die Vorhersagegüte eines Sprachmodells über einem Textkorpus. Formal ist sie die Exponentialfunktion der mittleren negativen Log-Likelihood:
+\begin{equation}
+\text{PPL} = \exp\left( -\frac{1}{N} \sum_{i=1}^{N} \log p(x_i | x_{<i}) \right)
+\end{equation}
+Niedrigere PPL bedeutet bessere Vorhersagen. WikiText-2~\cite{wikitext2017} ist der Standardkorpus für die PPL-Evaluation bei Sprachmodellen. Auch KVQuant~\cite{hooper2024kvquant} und Atom~\cite{atom2024} geben ihre Perplexität für dieses Korpus an. Direkt vergleichbar wären die Werte erst bei gleichem Modell und gleichem Messprotokoll, einen solchen Zahlenvergleich stellt diese Arbeit nicht an. KIVI~\cite{kivi2024} gibt keine Perplexität für WikiText-2 an und evaluiert ausschließlich an Anwendungsaufgaben, sogenannten Downstream-Benchmarks wie Frage-Antwort-Aufgaben, Mathematik-Textaufgaben und LongBench~\cite{longbench2023}. Der Vergleich mit KIVIs Achsenstrategie erfolgt in dieser Arbeit daher über eigene Messungen unter identischen Bedingungen (Abschnitt~\ref{sec:kivi_results}).
+
+Die Sliding-Window-Evaluation mit fester Fensterbreite und überlappenden Fenstern misst die Sprachmodellierungsqualität unabhängig von der Kontextlänge. Sie trennt damit den intrinsischen Quantisierungseffekt von Long-Context-Effekten, die der Retrieval-Test (Abschnitt~\ref{sec:needle}) separat erfasst.
+
+\subsection{Needle-in-a-Haystack}
+\label{sec:needle}
+
+Der Needle-in-a-Haystack-Test~\cite{needleinhaystack2024} misst die Retrieval-Fähigkeit eines Modells bei langen Kontexten: Eine bestimmte Information (die ``Needle'') wird an einer definierten Position in einem langen Fülltext (dem ``Haystack'') platziert. Systematisch variiert werden Position und Kontextlänge (Abschnitt~\ref{sec:needle_protocol}). Das Modell muss diese Information korrekt wiedergeben.
+
+Bewertet wird binär, also ob die Information korrekt wiedergegeben wurde, aggregiert über die Positionen und Kontextlängen. Der Test prüft damit etwas anderes als die Perplexität: Ein Modell, dessen Sprachmodellierung unter Quantisierung stabil bleibt, kann bei der gezielten Informationsextraktion dennoch versagen, wenn die Attention-Gewichte durch Quantisierungsrauschen gestört werden. Beide Metriken sind insofern komplementär.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Forschungslücke und Beitrag dieser Arbeit}
+\label{sec:gap}
+
+Aus dem bisher Referierten ergibt sich, was fehlt. Der Abschnitt benennt zunächst vier Lücken im recherchierten Suchraum, ordnet ihnen anschließend die Beiträge dieser Arbeit zu und grenzt zuletzt ab, was sie ausdrücklich nicht behandelt.
+
+\subsection{Identifizierte Lücken}
+
+Grundlage der folgenden Einordnung ist eine Literaturrecherche über Google Scholar, arXiv und die Tagungsbände von ICML, ICLR, NeurIPS, MLSys und COLM mit den Suchbegriffen \emph{KV cache quantization}, \emph{KV cache compression}, \emph{low-bit attention cache} und \emph{outlier-aware quantization}, Stand August 2026. Die Aussagen zur Nichtexistenz beziehen sich auf diesen Suchraum.
+
+\textbf{1. Verteilungsstatistiken als Prädiktor:} Die genannten Methodenarbeiten analysieren Werteverteilungen jeweils, um ein eigenes Verfahren zu motivieren: KIVI~\cite{kivi2024} und KVQuant~\cite{hooper2024kvquant} die des KV-Caches, Atom~\cite{atom2024} die Ausreißer der Aktivierungen. Sun et al.~\cite{sun2024massive} beschreiben ein verwandtes Phänomen in den Hidden States, ohne es für die Modellauswahl nutzbar zu machen. Eine systematische Nutzung dieser Verteilungsstatistiken als \emph{modellübergreifendes Diagnosewerkzeug} zur Vorhersage der Quantisierungstoleranz fehlt.
+
+\textbf{2. Pareto-Analyse über mehrere Dimensionen:} Bisherige Arbeiten evaluieren eine Methode meist auf Modellen einer oder weniger Familien und unter je eigenem Protokoll. Ein Vergleich über Modelle unterschiedlicher Herkunft, Bitbreiten, Kontextlängen und Quantisierungsschemata auf einheitlicher Hardware fehlt.
+
+\textbf{3. Consumer-Hardware der aktuellen Generation:} Evaluationen erfolgen überwiegend auf Datacenter-GPUs (A100, H100). Messungen auf Consumer-Hardware der Blackwell-Generation (RTX~5090) sind im genannten Suchraum nicht auffindbar. Betroffen davon sind allein die Durchsatz- und Overhead-Zahlen, denn die Dequantisierung ist speichergebunden. Qualitäts- und Verteilungskennzahlen sind hardwareunabhängig (nicht jedoch unabhängig von der Software: Bibliotheksversionen und die Kernel-Wahl des SDPA-Dispatchers können sie geringfügig verschieben, Abschnitt~\ref{sec:kernel_verification}).
+
+\textbf{4. Durchsatz-Overhead:} Der Laufzeit-Overhead von KV-Cache-Quantisierung (Dequantisierung bei jedem Attention-Schritt) wird in der Literatur selten systematisch quantifiziert, insbesondere nicht differenziert nach Prefill- und Decode-Phase.
+
+\subsection{Beitrag dieser Arbeit}
+
+Die Beiträge sind in Abschnitt~\ref{sec:beitrag} aufgeführt. Bezogen auf die vier oben benannten Lücken lassen sie sich so zuordnen: Die Kurtosis-Analyse (Abschnitt~\ref{sec:kurtosis_predictor}) schließt die erste Lücke, indem sie eine Verteilungskennzahl erstmals als modellübergreifenden Prädiktor prüft und quantitativ gegen die architekturellen Alternativen stellt. Die Pareto-Analyse über fünf Modelle, vier Bitbreiten und Kontextlängen bis 32k~Tokens auf einheitlicher Hardware (Abschnitt~\ref{sec:pareto_results}) adressiert die zweite und dritte Lücke. Die nach Prefill und Decode getrennte Durchsatzmessung (Abschnitt~\ref{sec:throughput_results}) adressiert die vierte.
+
+Über die benannten Lücken hinaus gehen weitere Beiträge. Zwei waren von vornherein angelegt: der Vergleich symmetrischer und asymmetrischer Quantisierung an denselben Modellen unter einem Protokoll (Abschnitt~\ref{sec:kivi_results}) und die Gegenüberstellung von Perplexität und Retrieval als Qualitätsmaß (Abschnitt~\ref{sec:needle_results}), die zeigt, dass beide Metriken außerhalb der gemeinsamen Zusammenbrüche in beide Richtungen auseinanderfallen. Drei ergaben sich erst im Verlauf: die kontrollierten Eingriffe in den Quantisierungsmechanismus (Abschnitt~\ref{sec:mechanismus_results}), die den Schaden von der Verteilungsform auf die Achsenwahl zurückführen, die Rückführung des Qwen2-Versagens auf den Bias der Key-Projektion (Abschnitt~\ref{sec:qwen2_ursache}) und die Fallstudie zu Gemma-4-E4B (Abschnitt~\ref{sec:gemma_fallstudie}), die den Geltungsbereich der Empfehlungen begrenzt. Die Bestätigung der GQA-Entkräftung an fünf statt der vier Modelle der Vorarbeit~\cite{behr2026kvquant} fällt unter die erste Lücke. Handlungsempfehlungen und Werkzeugkette folgen aus der Arbeit insgesamt und sind keiner einzelnen Lücke zugeordnet.
+
+\subsection{Abgrenzung}
+\label{sec:abgrenzung}
+
+Diese Arbeit fokussiert sich auf \textbf{KV-Cache-Quantisierung}, nicht Weight-Quantisierung. Modellgewichte bleiben in FP16, um Quantisierungs-Effekte isoliert zu messen. Mixed-Precision-Ansätze (Atom) und nicht-uniforme Datentypen (KVQuant) werden als verwandte Arbeiten diskutiert und ebenso wenig reimplementiert wie KIVI, von dem allein die Achsenstrategie übernommen wird (Abschnitt~\ref{subsec:kivi}).

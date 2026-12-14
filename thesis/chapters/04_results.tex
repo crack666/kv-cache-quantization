@@ -1,0 +1,747 @@
+\chapter{Experimentelle Ergebnisse}
+\label{chap:results}
+
+Dieses Kapitel präsentiert die Ergebnisse. Modellauswahl (Tabelle~\ref{tab:model_selection}) und die fünf evaluierten Konfigurationen (Abschnitt~\ref{subsec:quantconfig}) sind in Kapitel~\ref{chap:methodik} beschrieben und werden hier nicht wiederholt. Ausgewertet werden fünf Modelle mit Key-Kurtosis von 0.92 bis 23.01 und fünf Konfigurationen: FP16 als Baseline, INT8, INT4 und INT2 mit HQQ sowie INT2 mit KIVIs Achsenstrategie. Durchsatz- und Speichermetriken werden bei der höchsten gemessenen Kontextlänge von 32768~Tokens berichtet; die Perplexität wird kontextlängen-unabhängig auf WikiText-2 gemessen, gemäß dem in Kapitel~\ref{chap:methodik} beschriebenen Protokoll. Gemma-4-E4B ist bei langen Kontexten nur mit einem Kernel-Workaround messbar. Abschnitt~\ref{sec:gemma_fallstudie} dokumentiert diesen Fall.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{KV-Cache-Kompression und VRAM}
+\label{sec:kv_compression}
+
+Der Abschnitt geht von der unmittelbar messbaren Größe zur praktisch maßgeblichen: erst die Größe des Caches selbst, dann sein Anteil am gesamten Speicher-Peak, zuletzt die Frage, ob die Ersparnis eine Konfiguration von einer Hardwareklasse in die nächste trägt. Am Ende stehen die Befunde zu den beiden Speicher-Hypothesen H4a und H4b.
+
+\subsection{Speicherreduktion}
+
+Tabelle~\ref{tab:kv_vram} zeigt den gemessenen KV-Cache-Speicherbedarf bei maximaler Kontextlänge.
+
+\begin{table}[htbp]
+\centering
+\caption{KV-Cache-Größe (MB) bei maximaler Kontextlänge und Kompressionsrate}
+\label{tab:kv_vram}
+\begin{tabular}{lrrrrrl}
+\toprule
+\textbf{Modell} & \textbf{Ctx} & \textbf{FP16} & \textbf{INT8} & \textbf{INT4} & \textbf{INT2} & \textbf{INT2 Ratio} \\
+\midrule
+Gemma-4-E4B & 32768 & 1792 & 952 & 504 & 280 & 15.6\% \\
+Mistral-7B & 32768 & 4096 & 2176 & 1152 & 640 & 15.6\% \\
+Yi-1.5-9B & 32768 & 3072 & 1632 & 864 & 480 & 15.6\% \\
+Qwen2-7B & 32768 & 1792 & 952 & 504 & 280 & 15.6\% \\
+Qwen3-8B & 32768 & 4608 & 2448 & 1296 & 720 & 15.6\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Die Kompressionsraten sind konsistent über alle Modelle: INT8 erreicht 53\%, INT4 28\%, INT2 16\% des FP16-Baselines. Die leichte Abweichung von den theoretischen Werten (50\%/25\%/12.5\%) entsteht durch den Metadaten-Overhead der Quantisierungsgruppen (Skalierungsfaktoren, Zero-Points). Der FP16-Residualpuffer der letzten 128~Tokens trägt dazu nicht bei, weil alle gemessenen Kontextlängen Vielfache seiner Größe sind und er zum Messzeitpunkt geleert ist (Abschnitt~\ref{subsec:residual_buffer}).
+
+\subsection{VRAM-Einsparung im Gesamtsystem}
+
+\begin{table}[htbp]
+\centering
+\caption{VRAM-Peak (GB) bei 32768 Tokens Kontextlänge, relative Einsparung vs. FP16 und Verhältnis von Peak-Reduktion zu Cache-Reduktion (FP16 $\rightarrow$ INT2)}
+\label{tab:vram_savings}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Modell} & \textbf{FP16} & \textbf{INT8} & \textbf{INT4} & \textbf{INT2} & $\Delta$\textbf{INT2} & $\Delta$\textbf{Peak}/$\Delta$\textbf{Cache} \\
+\midrule
+Gemma-4-E4B & 24.1 & 22.6 & 21.8 & 21.3 & $-$11.5\% & 1.87 \\
+Mistral-7B & 26.3 & 22.6 & 20.6 & 19.6 & $-$25.2\% & 1.96 \\
+Yi-1.5-9B & 25.5 & 22.7 & 21.2 & 20.4 & $-$19.9\% & 2.00 \\
+Qwen2-7B & 22.1 & 20.4 & 19.5 & 19.1 & $-$13.4\% & 2.00 \\
+Qwen3-8B & 27.5 & 23.3 & 21.1 & 19.9 & $-$27.6\% & 2.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Kein Modell überschreitet bei 32k Tokens die 32-GB-Grenze der Testhardware. Qwen3-8B kommt ihr mit 27.5~GB FP16-Peak am nächsten. Die praktische Bedeutung der Einsparung zeigt sich eine GPU-Klasse tiefer: Auf einer 24-GB-Karte wäre FP16 bei vier der fünf Modelle nicht lauffähig (24.1--27.5~GB Peak), während INT8 alle fünf Modelle unter 24~GB bringt (20.4--23.3~GB). Die Quantisierung verschiebt damit die Grenze, ab welcher Hardwareklasse lange Kontexte überhaupt bedienbar sind. Diese Aussage ist an die verwendete Cache-Implementierung gebunden, die den Cache beim Wachsen doppelt vorhält und die FP16-Baseline dadurch stärker belastet als die quantisierten Läufe (Abschnitt~\ref{sec:limitations}). Zudem sind die Peaks Allokator-Werte ohne CUDA-Kontext (Abschnitt~\ref{subsec:peak_metric}).
+
+Die Gesamt-VRAM-Einsparungen fallen geringer aus als die KV-Cache-Kompressionsraten suggerieren, da die Modellgewichte (dauerhaft in FP16) den dominanten VRAM-Block bilden. Gemma-4-E4B profitiert am wenigsten ($-$11.5\%), da sein KV-Cache bei 32k nur $\sim$7\% des FP16-Peaks ausmacht (vgl.\ Abschnitt~\ref{sec:gemma_fallstudie}). Am stärksten profitieren Qwen3-8B ($-$27.6\%) und Mistral-7B ($-$25.2\%): Ihr Cache stellt mit 4.5 beziehungsweise 4.0~GB rund 16 und 15\% des FP16-Peaks.
+
+Bemerkenswert ist das Verhältnis der beiden Größen: Der VRAM-Peak sinkt jeweils um etwa das \emph{Doppelte} der reinen Cache-Reduktion (letzte Spalte, Faktor 1.87--2.00 über alle fünf Modelle). Ursache ist die Art, wie der Cache wächst. Die verwendete Implementierung hängt neue Tokens per Konkatenation an und legt dabei einen neuen Tensor voller Größe an, während der alte noch belegt ist. Im Speicher-Peak liegt der Cache dadurch doppelt vor. Die Quantisierung verkleinert beide Kopien, weshalb sie doppelt so stark wirkt, wie die Cache-Größen allein nahelegen. Nicht enthalten ist der Beitrag der temporären FP16-Kopien, die bei der Dequantisierung nur in den quantisierten Läufen anfallen und deren Größe nicht bestimmt wurde (Abschnitt~\ref{subsec:linear_quant}). Der Faktor ist insofern eine Untergrenze. Für die Kapazitätsplanung folgt daraus die Faustregel, den KV-Cache mit dem Doppelten seiner nominellen Größe zu veranschlagen. Abschnitt~\ref{sec:limitations} ordnet diesen Befund ein.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{../results/figures/thesis/vram_vs_context.pdf}
+\caption{VRAM-Verbrauch nach Modell und Quantisierungsstufe bei 32768 Tokens Kontextlänge. Oben: Absoluter Peak in GB (rote Linie: 32~GB Hardware-Limit). Unten: Relative Einsparung vs. FP16 in Prozent.}
+\label{fig:vram_context}
+\end{figure}
+
+\subsection{Befunde zu den Speicher-Hypothesen}
+
+\textbf{H4a (Cache über ein Drittel des Peaks):} \textbf{Widerlegt.} Der Cache erreicht seinen größten Anteil bei Qwen3-8B mit 4.5~GB, das sind 16\% des Peaks; Mistral-7B liegt mit 4.0~GB bei 15\%, beides weit unter dem angesetzten Drittel. Dafür gibt es zwei Gründe. Erstens reduziert die Grouped-Query Attention den Cache bereits architekturell um den Faktor 4--8, entsprechend dem GQA-Verhältnis der getesteten Modelle zwischen 4:1 und 8:1 (Tabelle~\ref{tab:model_selection}), sodass die dauerhaft in FP16 gehaltenen Modellgewichte auch bei 32k Tokens der dominante VRAM-Block bleiben. Zweitens enthält der Peak den Cache doppelt (Abschnitt~\ref{sec:kv_compression}). Sein Anteil nähert sich damit asymptotisch 50\,\%, kann diese Grenze aber nicht überschreiten, solange die Gewichte Speicher belegen.
+
+Die Widerlegung sagt nicht, dass die Erwartung falsch war, sondern dass sie ein Regime beschreibt, das jenseits der gemessenen Kontextlängen beginnt. Der Punkt lässt sich abschätzen. Setzt man den Peak konservativ als $P = g + 2c$ an, mit $g$ für die Modellgewichte und $c$ für die Cache-Größe, so gilt
+\begin{equation}
+\frac{c}{g + 2c} = \frac{1}{3} \quad \Longleftrightarrow \quad c = g .
+\label{eq:crossover}
+\end{equation}
+Die Drittel-Schwelle der Hypothese ist nach Gleichung~\ref{eq:crossover} also gleichbedeutend damit, dass der Cache die Modellgewichte einholt. Dieser Ansatz erfasst nicht den gesamten Peak und liegt unter jedem gemessenen Wert: Über die fünf Modelle fehlen bei 32k~Tokens 3.0 bis 5.8~GB, also 12 bis 24\,\%. Der fehlende Posten lässt sich aus den vorliegenden Messungen bestimmen. Er ist keine Konstante, sondern wächst linear mit der Kontextlänge: Eine Ausgleichsgerade über die vier gemessenen Stufen trifft die Werte bei Qwen2-7B, Qwen3-8B und Yi-1.5-9B mit $R^2 = 1.00$ und einem Achsenabschnitt nahe null, ihre Steigung liegt zwischen 97 und 158~KiB je Token. Das ist das Verhalten der Aktivierungen, die im Prefill für alle Positionen gleichzeitig vorliegen, nicht das der Fragmentierung. Diese lässt sich getrennt beziffern, weil die Profiling-Suite neben dem allokierten auch den vom Allokator reservierten Speicher protokolliert: Die Differenz beider Größen beträgt bei 32k~Tokens 1.1 bis 2.1~GB. Gemma-4-E4B fällt in beiden Kennzahlen heraus (194~KiB je Token, 3.9~GB Reservierungsüberhang), was zu seinem abweichenden Kernel-Pfad passt (Abschnitt~\ref{sec:gemma_fallstudie}). Da der ausgelassene Term den Nenner vergrößert, ist der mit $P = g + 2c$ berechnete Cache-Anteil eine \emph{Obergrenze}. Die Rechnung fällt also zugunsten der Hypothese aus. Da er linear mit der Kontextlänge wächst und die Gewichte konstant bleiben, folgt daraus für jedes Modell eine feste Kontextlänge. Aussagekräftig wird sie erst im Vergleich mit dem Kontextfenster, das das Modell überhaupt unterstützt (Tabelle~\ref{tab:crossover}).
+
+\begin{table}[htbp]
+\centering
+\caption[Kontextlänge, bei der der FP16-Cache die FP16-Modellgewichte einholt]{Kontextlänge, bei der der FP16-Cache die FP16-Modellgewichte einholt (Kreuzungspunkt), verglichen mit dem unterstützten Kontextfenster laut \texttt{max\_\allowbreak position\_\allowbreak embeddings}. Die letzte Spalte gibt den Cache-Anteil am Peak an, der am oberen Ende des Fensters erreicht wird.}
+\label{tab:crossover}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Modell} & \textbf{Gew.\ (MiB)} & \textbf{KiB/Token} & \textbf{Kreuzung} & \textbf{Fenster} & \textbf{Anteil dort} \\
+\midrule
+Qwen3-8B & 15621 & 144 & 111k & 40k & 21.2\,\% \\
+Mistral-7B & 13809 & 128 & 110k & 32k & 18.6\,\% \\
+Yi-1.5-9B & 16842 & 96 & 180k & 4k$^\ast$ & 2.2\,\% \\
+Qwen2-7B & 14534 & 56 & 266k & 128k & 24.8\,\% \\
+Gemma-4-E4B & 15144 & 56 & 277k & 128k & 24.3\,\% \\
+\bottomrule
+\multicolumn{6}{l}{\footnotesize $^\ast$ Yi-1.5-9B wurde bis 32k vermessen und damit weit außerhalb seines trainierten} \\
+\multicolumn{6}{l}{\footnotesize Positionsbereichs; vgl.\ Abschnitt~\ref{sec:needle_results}.}
+\end{tabular}
+\end{table}
+
+Der Kreuzungspunkt liegt bei \emph{keinem} der fünf Modelle innerhalb seines Kontextfensters, und zwar um den Faktor 2.0 bis 43.9 darüber. Am oberen Ende des jeweils unterstützten Bereichs erreicht der Cache-Anteil höchstens 24.8\,\% (Qwen2-7B bei 128k) und bleibt damit unter der Drittel-Schwelle. H4a ist für diese Modellklasse also nicht nur bei den gemessenen 32k~Tokens widerlegt, sondern über den gesamten zulässigen Kontextbereich hinweg: Auch am oberen Fensterende bleibt der Anteil unter der Drittel-Schwelle, und zwar bei der für die Hypothese günstigsten Rechnung.
+
+Eine Festlegung steckt allerdings in dieser Rechnung, und sie trägt das Ergebnis. Im Zähler steht die nominelle Cache-Größe $c$, im Nenner erscheint der Cache mit $2c$, weil ihn die verwendete Implementierung beim Wachsen doppelt vorhält. Gezählt wird damit die Datenmenge des Caches und nicht der Speicher, den sie im Peak tatsächlich belegt. Setzt man $2c$ auch in den Zähler, also die Größe, die derselbe Abschnitt als Faustregel für die Kapazitätsplanung empfiehlt, verdoppeln sich alle Anteile: Bei den gemessenen 32k~Tokens erreicht Qwen3-8B dann 32.7\,\% statt 16\,\% und Mistral-7B 30.4\,\% statt 15\,\%, am oberen Fensterende Qwen3-8B 42.4\,\% und Qwen2-7B 49.7\,\%. Unter dieser Lesart träfe H4a am oberen Fensterende zu. Die Arbeit hält an der ersten fest, weil H4a nach ihrem Wortlaut den Cache als Speicherposten meint und nicht das Wachstumsverhalten einer bestimmten Bibliothek. Die Widerlegung gilt damit für die Datenmenge des Caches; für seinen Speicherabdruck unter der hier verwendeten Cache-Implementierung gilt sie am oberen Fensterende nicht.
+
+Verantwortlich dafür ist die Grouped-Query Attention. Sie drückt den Cache je Token auf 56 bis 144~KiB, während die Gewichte bei 7--9B Parametern 13.5--16.5~GiB belegen. Das Verhältnis lässt sich innerhalb der zulässigen Fenster nicht mehr umkehren. Erreichbar wäre das Regime nur bei Modellen, die beides kombinieren: ein großes Kontextfenster und einen vergleichsweise teuren Cache. Gemma-4-E4B und Qwen2-7B haben mit 128k das größte Fenster im Testfeld, aber zugleich den günstigsten Cache; Qwen3-8B hat den teuersten, aber nur 40k Fenster.
+
+\textbf{H4b (Quantisierung verschiebt die Speichergrenze):} \textbf{Bestätigt}, allerdings erst außerhalb der Testhardware. Auf der 32-GB-Karte sind alle fünf Modelle mit FP16 bis 32k~Tokens lauffähig, Quantisierung ist dort optional. Eine GPU-Klasse tiefer werden vier von ihnen erst durch Quantisierung betreibbar (Abschnitt~\ref{sec:pareto_results}). Die Aussage ist allerdings an die verwendete Cache-Implementierung gebunden, und zwar in zweifacher Hinsicht: Sie hält den Cache beim Wachsen doppelt vor, und bei Mistral-7B und Gemma-4-E4B kürzt sie ihn nicht auf das Attention-Fenster. Abschnitt~\ref{sec:limitations} beziffert, was davon abhängt. Die Kartenklasse ist dabei nur die griffigste Verwendung des frei werdenden Speichers: Auf gegebener Karte lässt er sich ebenso in längere Kontexte oder in mehr parallel bediente Sequenzen umsetzen, deren Caches nebeneinander liegen. Abschnitt~\ref{subsec:overhead} führt beide Verwendungen aus.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Perplexitäts-Analyse}
+\label{sec:ppl_analysis}
+
+Die Perplexität wird auf dem vollständigen WikiText-2-Testset mittels Sliding-Window-Verfahren mit fester Fensterbreite (4096~Tokens, Stride 2048) gemessen (vgl.\ Abschnitt~\ref{sec:ppl_protocol}). Sie quantifiziert den intrinsischen, kontextlängen-unabhängigen Qualitätseffekt der Cache-Quantisierung. Als primäre Qualitätsmetrik dient die Perplexitätsdifferenz $\Delta\text{PPL} = \text{PPL}_{\text{quant}} - \text{PPL}_{\text{FP16}}$: Positive Werte bedeuten eine Verschlechterung gegenüber der Baseline, negative eine Verbesserung. Berichtet wird überwiegend ihr Betrag $|\Delta\text{PPL}|$. Die logarithmische Darstellung in Abbildung~\ref{fig:kurtosis_predictor} setzt ihn voraus, da die Werte mehr als sieben Größenordnungen überspannen.
+
+\subsection{Zentrale Ergebnistabelle}
+
+Tabelle~\ref{tab:ppl_main} führt die absoluten Perplexitätswerte aller Modell-Konfigurations-Paare auf, Tabelle~\ref{tab:ppl_delta} die zugehörigen Differenzen zur FP16-Baseline samt relativer Degradierung.
+
+\begin{table}[htbp]
+\centering
+\caption[WikiText-2-Perplexität für 5 Modelle und 5 Konfigurationen]{WikiText-2-Perplexität (Sliding-Window 4096, Stride 2048) für 5 Modelle und 5 Konfigurationen. Die Werte sind zeilenweise zu lesen: Jedes Modell zerlegt denselben Text mit seinem eigenen Tokenizer in unterschiedlich viele Stücke, und die Perplexität misst die Unsicherheit je Stück, sodass sich die absoluten Werte zwischen Modellen nicht vergleichen lassen (Abschnitt~\ref{sec:related_discussion}).}
+\label{tab:ppl_main}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Modell} & \textbf{FP16} & \textbf{INT8} & \textbf{INT4} & \textbf{INT2} & \textbf{KIVI} & $\bar{\kappa}$ \\
+\midrule
+Gemma-4-E4B & 7.644 & 7.640 & 7.645 & 7.455 & 7.607 & 0.92 \\
+Mistral-7B & 4.611 & 4.610 & 4.613 & 4.748 & 4.979 & 7.12 \\
+Yi-1.5-9B & 4.851 & 4.851 & 4.857 & 5.061 & 5.725 & 8.77 \\
+Qwen2-7B & 6.264 & 6.265 & 3058 & 35933 & 2280 & 19.57 \\
+Qwen3-8B & 8.349 & 8.350 & 8.574 & 52.05 & 9.163 & 23.01 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{$\Delta\text{PPL}$ und relative Degradierung (WikiText-2, Sliding-Window 4096). Negative Werte bedeuten eine Verbesserung gegenüber der FP16-Baseline; \texttimes{} steht dafür, dass eine relative Angabe bei einem Kollaps dieses Ausmaßes nicht aussagekräftig ist. Die Differenzen sind aus den ungerundeten Werten gebildet und können deshalb von der Differenz der gerundeten Einträge in Tabelle~\ref{tab:ppl_main} abweichen.}
+\label{tab:ppl_delta}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Modell} & $\Delta$\textbf{INT8} & $\Delta$\textbf{INT4} & $\Delta$\textbf{INT2} & $\Delta$\textbf{KIVI} & \textbf{INT2 \%} & \textbf{KIVI \%} \\
+\midrule
+Gemma-4-E4B & $-$0.004 & 0.001 & $-$0.189 & $-$0.037 & $-$2.5\% & $-$0.5\% \\
+Mistral-7B & $-$0.001 & 0.002 & 0.137 & 0.368 & +3.0\% & +8.0\% \\
+Yi-1.5-9B & 0.000 & 0.006 & 0.210 & 0.875 & +4.3\% & +18.0\% \\
+Qwen2-7B & 0.000 & 3052 & 35926 & 2273 & \texttimes & \texttimes \\
+Qwen3-8B & 0.001 & 0.225 & 43.7 & 0.814 & +524\% & +9.8\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Befunde nach Hypothese}
+
+\textbf{H1 (INT8 verlustfrei):} Bestätigt. Über alle fünf Modelle liegt der Betrag der PPL-Differenz bei INT8 unter 0.005 ($<$0.1\% relativ). Dies gilt unabhängig von der Key-Kurtosis: Selbst Qwen2-7B ($\kappa = 19.57$) zeigt bei INT8 keine messbare Degradierung.
+
+\textbf{H2 (INT4 architekturabhängig):} Bestätigt. Das Spektrum reicht von verlustfrei (Gemma: $|\Delta| = 0.001$, Mistral: $|\Delta| = 0.002$) über moderat (Qwen3: $|\Delta| = 0.225$) bis zum vollständigen Zusammenbruch (Qwen2: $|\Delta| > 3000$). Die Architekturabhängigkeit korreliert mit der Key-Kurtosis (vgl.\ Abschnitt~\ref{sec:kurtosis_predictor}).
+
+\subsection{Modellspezifische Analyse}
+
+\textbf{Gemma-4-E4B} ($\kappa = 0.92$): Das robusteste Modell im Testset. Selbst INT2 senkt die Perplexität noch leicht ($-$2.5\%). Der Effekt ist klein, aber über beide INT2-Varianten hinweg konsistent (HQQ und KIVI). Seine Ursache wurde in dieser Arbeit nicht untersucht und ließe sich aus einem einzelnen Testkorpus auch nicht belegen. Unabhängig davon erklärt die niedrige Kurtosis, warum die Quantisierung hier keinen Schaden anrichtet: Das Gitter deckt den Wertebereich ab, ohne von Extremwerten aufgebläht zu werden.
+
+\textbf{Mistral-7B} ($\kappa = 7.12$): Hervorragende Stabilität über alle Bitbreiten. INT2-HQQ zeigt lediglich +3.0\% PPL-Anstieg (4.611 $\rightarrow$ 4.748). Unter den Modellen mit relevantem Cache-Anteil ist Mistral-7B damit der stabilste Kandidat für aggressive Kompression. Die Retrieval-Reichweite (Abschnitt~\ref{sec:needle_results}) ist dabei gesondert zu prüfen.
+
+\textbf{Yi-1.5-9B} ($\kappa = 8.77$): Vergleichbar mit Mistral-7B bei INT4 (praktisch verlustfrei), aber etwas sensitiver bei INT2 (+4.3\%). Die Layerzahl trägt hier nicht: Sie korreliert im Testfeld sogar negativ mit dem Schaden (Abschnitt~\ref{sec:kurtosis_predictor}).
+
+\textbf{Qwen3-8B} ($\kappa = 23.01$): INT4 zeigt moderate Degradierung ($|\Delta| = 0.225$, +2.7\%), INT2 kollabiert ($|\Delta| = 43.7$, PPL 52.1). Die hohe Kurtosis ($\kappa_{\max} = 148.7$ in Layer~0) verursacht massiven Informationsverlust bei niedrigen Bitbreiten. Jedoch: KIVI-Quantisierung reduziert den INT2-Schaden drastisch (von 43.7 auf 0.81 $|\Delta|$, vgl.\ Abschnitt~\ref{sec:kivi_results}).
+
+\textbf{Qwen2-7B} ($\kappa = 19.57$): Katastrophales Versagen ab INT4 (PPL $>$ 3000). Bereits INT4 erzeugt einen Faktor-488 PPL-Anstieg. Das ist die auffälligste Abweichung vom Kurtosis-Muster, denn Qwen3-8B hat die höhere Kurtosis und übersteht INT4. Der Vergleich von Layer~0 und dem jeweils kurtosisreichsten Layer zeigt, dass sich die Umkehrung auch mit den übrigen Verteilungskennzahlen nicht auflösen lässt (Tabelle~\ref{tab:qwen_layer0}). Ihre Ursache liegt in einer Eigenschaft der Architektur, die keine dieser Kennzahlen erfasst (Abschnitt~\ref{sec:qwen2_ursache}).
+
+\begin{table}[htbp]
+\centering
+\caption{Key-Tensoren im Vergleich: jeweils Layer~0 sowie der kurtosisreichste Layer des Modells. Bei Qwen3-8B fallen beide zusammen. In beiden hier gebildeten Paarungen liegt Qwen3-8B in Kurtosis und Dynamic Range über Qwen2-7B. Fett hervorgehoben sind die jeweils größten Werte des Vergleichs.}
+\label{tab:qwen_layer0}
+\begin{tabular}{llrrrrr}
+\toprule
+\textbf{Modell} & \textbf{Layer} & $\kappa$ & \textbf{OR}$_{3\sigma}$ & \textbf{min} & \textbf{max} & \textbf{DR} \\
+\midrule
+Qwen2-7B & 0 & 17.9 & 4.08\,\% & $-161.4$ & $167.4$ & 19.9 \\
+Qwen2-7B & 19 (max.\ $\kappa$) & 103.5 & 1.48\,\% & $-51.1$ & $17.1$ & 34.2 \\
+\midrule
+Qwen3-8B & 0 (max.\ $\kappa$) & \textbf{148.7} & 0.78\,\% & $\mathbf{-225.6}$ & $\mathbf{236.6}$ & \textbf{105.5} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Damit stellt sich die Frage, ob eine der übrigen Kennzahlen Qwen2-7B als das fragilere Modell ausweist. Das tut keine von ihnen, und Tabelle~\ref{tab:qwen_layer0} zeigt warum. In allen drei Layern liegen einzelne Werte um Größenordnungen über den übrigen, und für die Quantisierung ist das der ungünstigste Fall, weil ein einziger solcher Wert den Skalierungsfaktor seiner Gruppe bestimmt. In Kurtosis und Dynamic Range liegt dabei Qwen3-8B vorn: Sein kurtosisreichster Layer übertrifft den von Qwen2-7B sowohl in der Kurtosis (148.7 gegenüber 103.5) als auch im Verhältnis von Spitze zu Mittelwert (105.5 gegenüber 34.2), und stellt man beide Layer~0 gegenüber, fällt der Abstand noch größer aus. Für den größten Einzelbetrag gilt das nicht. Er liegt mit $410.8$ bei Qwen2-7B, allerdings im letzten Layer, der zum Schaden nichts beiträgt (Abschnitt~\ref{sec:qwen2_ursache}).
+
+Eine einzelne Kennzahl mit umgekehrtem Vorzeichen findet sich nur in Layer~0: Dort liegen bei Qwen2-7B 4.08\,\% der Key-Werte jenseits von $3\sigma$, bei Qwen3-8B 0.78\,\%. Die Modelle unterscheiden sich dort nicht im Ausmaß ihrer Extremwerte, sondern in deren Verbreitung. Als modellweite Kennzahl trägt das jedoch nicht: Am kurtosisreichsten Layer schrumpft der Abstand auf 1.48 gegenüber 0.78\,\%, und im Modellmittel verschwindet er ganz (beide 1.65\,\%, Tabelle~\ref{tab:kurtosis_summary}). Bei der weiter außen liegenden Schwelle bleibt ein Rest bestehen: Die Outlier-Ratio bei $6\sigma$ ordnet die beiden Modelle im Modellmittel als einzige Kennzahl in der Reihenfolge des Schadens (0.33 gegenüber 0.32\,\%, Tabelle~\ref{tab:kurtosis_summary}). Ein relativer Abstand von rund einem Prozent aus einer einzelnen Kalibrationsstichprobe trägt jedoch keine Erklärung. Die Verteilungskennzahlen lösen die Umkehrung damit nicht auf. Aufgelöst wird sie erst durch gezielte Eingriffe: Das Versagen von Qwen2-7B bei INT4 sitzt fast vollständig in Layer~0 und geht dort auf den Bias der Key-Projektion zurück, der genau die verbreiteten Extremwerte dieses Layers erzeugt (Abschnitt~\ref{sec:qwen2_ursache}).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{../results/figures/thesis/delta_ppl_heatmap.pdf}
+\caption{$|\Delta\text{PPL}|$-Heatmap für alle Modell-Quantisierungs-Kombinationen (WikiText-2, Sliding-Window 4096). Zeilen aufsteigend nach mittlerer Key-Kurtosis; Erläuterung im Text.}
+\label{fig:delta_ppl_heatmap}
+\end{figure}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+Abbildung~\ref{fig:delta_ppl_heatmap} fasst die Perplexitätsdifferenzen aller Modell-Bitbreiten-Kombinationen zusammen. Zur Lesart: Die Farbskala ist logarithmisch und oberhalb von $10^2$ gesättigt; die Zellbeschriftungen nennen die ungekappten Werte, sodass die drei Kollaps-Zellen von Qwen2-7B lesbar bleiben. Zwei Muster treten hervor. Erstens ist die INT8-Spalte über alle fünf Modelle grün: Diese Stufe bleibt unabhängig von der Architektur praktisch verlustfrei (H1). Zweitens schlägt die Degradierung bei sinkender Bitbreite umso früher und stärker durch, je höher die mittlere Key-Kurtosis des Modells liegt, nach der die Zeilen aufsteigend geordnet sind. Die Ausnahme ist das Paar Qwen2-7B/Qwen3-8B, dessen Umkehrung bei INT4 oben behandelt ist. Die KIVI-Spalte steht außerhalb dieser Ordnung, denn sie ist keine weitere Bitbreite, sondern dieselben zwei Bit mit anderer Achsenwahl für die Keys. Abschnitt~\ref{sec:kivi_results} wertet sie aus.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{KV-Verteilungsanalyse}
+\label{sec:kv_dist_results}
+
+Die in Abschnitt~\ref{sec:kv_distribution} beschriebene Hook-basierte Extraktion liefert die statistischen Kennwerte der Key-Tensoren aller Modelle.
+
+\subsection{Modellübergreifende Kurtosis-Verteilung}
+
+\begin{table}[htbp]
+\centering
+\caption{Zusammenfassung der Key-Verteilungsstatistiken (WikiText-2, 4096 Tokens). OR: Outlier-Ratio nach Gleichung~\ref{eq:outlier_ratio} jenseits der angegebenen Schwelle; DR: Dynamic Range nach Gleichung~\ref{eq:dynamic_range}, gemittelt und maximal über die Layer; VR: Varianzverhältnis nach Gleichung~\ref{eq:variance_ratio}; HT-L.: Heavy-Tail-Layer.}
+\label{tab:kurtosis_summary}
+\begin{tabular}{lrrrrrrrl}
+\toprule
+\textbf{Modell} & $\bar{\kappa}_{\text{Key}}$ & $\kappa_{\max}$ & \textbf{OR}$_{3\sigma}$ & \textbf{OR}$_{6\sigma}$ & $\overline{\text{DR}}$ & \textbf{DR}$_{\max}$ & \textbf{VR} & \textbf{HT-L.} \\
+\midrule
+Gemma-4-E4B & 0.92 & 2.02 & 0.75\% & 0.001\% & 8.9 & 20.2 & 0.82 & 0/24$^\ast$ \\
+Mistral-7B & 7.12 & 12.49 & 1.69\% & 0.15\% & 14.5 & 19.0 & 0.67 & 31/32 \\
+Yi-1.5-9B & 8.77 & 16.47 & 1.54\% & 0.24\% & 13.2 & 17.3 & 0.55 & 46/48 \\
+Qwen2-7B & 19.57 & 103.5 & 1.65\% & 0.33\% & 17.9 & 55.4 & 0.46 & 28/28 \\
+Qwen3-8B & 23.01 & 148.7 & 1.65\% & 0.32\% & 23.4 & 105.5 & 0.50 & 36/36 \\
+\bottomrule
+\multicolumn{9}{l}{\footnotesize $^\ast$ Bezogen auf die 24 Layer mit eigenständigen KV-Tensoren (18 weitere Layer teilen KV-States).}
+\end{tabular}
+\end{table}
+
+Die Modelle verteilen sich über drei Regime: Gemma-4-E4B ist mit $\bar{\kappa} = 0.92$ mesokurtisch, seine Key-Verteilung entspricht also praktisch einer Normalverteilung; Mistral-7B und Yi-1.5-9B liegen im moderaten Bereich ($3 \leq \bar{\kappa} \leq 15$); Qwen2-7B und Qwen3-8B sind stark leptokurtisch ($\bar{\kappa} > 15$), ihre Verteilungsränder sind also weit schwerer besetzt als bei einer Normalverteilung. Die maximale Kurtosis einzelner Layer (103--149 bei den Qwen-Modellen vs.\ 2--16 bei den übrigen) verdeutlicht den qualitativen Unterschied.
+
+Der Vergleich beider Outlier-Schwellen zeigt, warum die $3\sigma$-Grenze für diese Modelle zu grob ist: Bei $3\sigma$ liegen vier der fünf Modelle mit 1.54 bis 1.69\,\% praktisch gleichauf, obwohl ihre Kurtosis um den Faktor drei auseinanderliegt. Erst bei $6\sigma$ trennen sich die Regime (0.001\,\% bis 0.33\,\%). Die Outlier-Ratio unterscheidet also nicht zwischen wenigen extremen und vielen moderaten Ausreißern, solange die Schwelle nicht weit genug außen liegt; die Kurtosis leistet das ohne Schwellenwahl. Abschnitt~\ref{sec:kivi_results} greift die letzte Spalte, das Varianzverhältnis, wieder auf.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{../results/figures/thesis/kurtosis_violin.pdf}
+\caption{Violin-Plots der Key-Kurtosis-Verteilung über alle Layer. Linkes Panel (y: 0--20): Modelle mit homogener Kurtosis. Rechtes Panel (y: 0--160): Heavy-Tail-Modelle. Einzelne Layer-Punkte mit Jitter überlagert.}
+\label{fig:kurtosis_violin}
+\end{figure}
+
+Abbildung~\ref{fig:kurtosis_violin} zeigt die Streuung der Layer-Kurtosis je Modell.
+
+\subsection{Layer-Profile}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{../results/figures/thesis/layer_kurtosis_profile.pdf}
+\caption{Key-Kurtosis pro Layer für alle Modelle, aufgetragen über den absoluten Layer-Index (Zählung ab 0). Logarithmische Farbskala. Das $\blacktriangledown$-Symbol markiert den Layer mit maximaler Kurtosis. Bei Qwen2-7B sitzt der Quantisierungsschaden in Layer~0, der hier unauffällig erscheint (Abschnitt~\ref{sec:qwen2_ursache}).}
+\label{fig:layer_kurtosis}
+\end{figure}
+
+Abbildung~\ref{fig:layer_kurtosis} zeigt die Kurtosis je Layer. Gemma-4-E4B bleibt über alle 24~Layer mit eigenständigen KV-Tensoren gleichmäßig niedrig (0.1--2.0), was einer nahezu normalverteilten Key-Verteilung entspricht. Qwen3-8B weist dagegen extreme Hot-Spots auf: Layer~0 erreicht $\kappa = 148.7$, was dem Muster massiver Aktivierungen entspricht~\cite{sun2024massive}, wie sie bevorzugt am Sequenzanfang auftreten. Mistral-7B und Yi-1.5-9B nehmen eine Mittelposition mit moderaten, gleichmäßig verteilten Ausreißer-Layern ein.
+
+\subsection{Aktivierungsverteilungen}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{../results/figures/thesis/kv_key_tails.pdf}
+\caption{Verteilungsränder der Keys: Anteil der Werte, deren Abstand vom Mittelwert ihres Layers mehr als $t$ Standardabweichungen beträgt, also $|z| > t$ mit $z = (x - \mu)/\sigma$. Das Zeichen $z$ steht hier für diese Standardisierung, nicht für den Nullpunkt aus Gleichung~\ref{eq:quant_scale}. (a)~Mittel über alle Layer eines Modells; (b)~Layer~0 der beiden Qwen-Modelle, dieselbe Paarung wie in Tabelle~\ref{tab:qwen_layer0}. Die gestrichelte Kurve zeigt die Normalverteilung, die punktierten Linien markieren $3\sigma$ und $6\sigma$. Wo eine Kurve abbricht, liegen keine oder nur noch vereinzelte Werte weiter außen.}
+\label{fig:key_distributions}
+\end{figure}
+
+Abbildung~\ref{fig:key_distributions} zeigt die Verteilungsränder direkt: für jede Schwelle $t$ den Anteil der Key-Werte, die weiter als $t$ Standardabweichungen vom Mittelwert ihres Layers entfernt liegen. Bei einer Normalverteilung fällt dieser Anteil rasch ab. Jenseits von $6\sigma$ liegen dort nur noch etwa zwei Werte in einer Milliarde. Die Modelle trennen sich dort, wo die Kurtosis entsteht, also weit draußen (Teil~a). Bei Gemma-4-E4B fällt der Anteil am schnellsten, nur ein Rest von etwa einem Wert in einer Million reicht weiter hinaus. Mistral-7B und Yi-1.5-9B reichen bis etwa $12\sigma$, die beiden Qwen-Modelle bis über $16\sigma$. Bis $6\sigma$ liegen die vier Modelle außer Gemma-4-E4B dagegen eng beieinander. Eine Darstellung, die dort endet, zeigt die Unterschiede deshalb nicht: Bei Qwen2-7B und Qwen3-8B stammen nur 27 beziehungsweise 21\,\% dessen, was die Kurtosis misst, aus Werten innerhalb von $\pm 6\sigma$.
+
+Teil~(b) stellt Layer~0 der beiden Qwen-Modelle gegenüber und zeigt einen Unterschied, den die Kurtosis allein nicht wiedergibt. Bei Qwen3-8B liegen $0.78\,\%$ der Werte jenseits von $3\sigma$, und dieser kleine Anteil reicht bis über $17\sigma$: seltene, sehr große Ausreißer, die die Kurtosis auf $148.7$ treiben. Bei Qwen2-7B ist der Anteil jenseits von $3\sigma$ mit knapp $4\,\%$ rund fünfmal so groß, bricht aber bei etwa $6\sigma$ abrupt ab. Das sind große Werte, die in jedem Token in denselben Kanälen stehen, und die Kurtosis bleibt bei $17.9$. Grob gilt: Liegt ein Anteil $p$ der Werte weit draußen, beträgt die Kurtosis etwa $1/p$. Wenige Ausreißer treiben sie hoch, viele große Werte nicht. Genau dieser Layer trägt bei Qwen2-7B den Quantisierungsschaden, und der Abbruch bei $6\sigma$ ist der Bias der Key-Projektion (Abschnitt~\ref{sec:qwen2_ursache}). In beiden Fällen blähen die großen Werte den Skalierungsfaktor $s$ ihrer Gruppe auf (Gleichung~\ref{eq:quant_scale}). Bei Qwen2-7B trifft das wegen ihrer Häufigkeit jedoch jede Gruppe.
+
+\subsection{Stabilität gegenüber der Kalibrationsstichprobe}
+\label{subsec:kurtosis_stability_results}
+
+Der in Abschnitt~\ref{subsec:kurtosis_stability} beschriebene Abgleich mit der zweiten Stichprobe (4096~Tokens aus einem wiederholten Satz statt aus WikiText-2) fällt wie folgt aus: Für Qwen3-8B liegt die mittlere Key-Kurtosis dort bei $26.30$ gegenüber $23.01$, also $14.3\,\%$ höher; für Qwen2-7B bei $19.99$ gegenüber $19.57$ ($+2.1\,\%$). Weil beide Stichproben gleich lang sind, geht die Abweichung auf den Text zurück. Die Rangfolge der Layer bleibt dagegen nahezu unverändert: Spearman $\rho = 0.98$ über die 36~Layer von Qwen3-8B und $0.93$ über die 28~Layer von Qwen2-7B. Der Layer mit der höchsten Kurtosis ist bei beiden Modellen in beiden Stichproben derselbe. Die absoluten Werte hängen also von der Stichprobe ab, die für Modell- und Layer-Auswahl maßgebliche \emph{Ordnung} dagegen kaum. Das wiegt umso schwerer, als die beiden Eingaben grundverschieden sind: zusammenhängender enzyklopädischer Text auf der einen, ein ständig wiederholter Satz auf der anderen Seite. Dass die Rangfolge selbst diesen Wechsel übersteht, spricht dafür, dass die Kurtosis eine Eigenschaft des Modells erfasst und nicht des Kalibrationstexts. Geprüft ist damit allerdings nur dieses eine Paar; ein systematischer Vergleich über Domänen hinweg steht aus.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Kurtosis als Prädiktor}
+\label{sec:kurtosis_predictor}
+
+Die zentrale Erkenntnis dieser Arbeit: Es besteht eine starke positive Rangkorrelation zwischen der mittleren Key-Kurtosis und dem Perplexitätsanstieg durch Quantisierung. Gepoolt über die INT4- und INT2-Datenpunkte aller fünf Modelle ($n = 10$) ergibt sich Spearman $\rho = 0.76$ ($p = 0.010$). Als Rangkorrelation ist der Wert gegen die logarithmische Darstellung in Abbildung~\ref{fig:kurtosis_predictor} invariant. Einzeln betrachtet ($n = 5$) erreicht INT4 $\rho = 0.90$ ($p = 0.083$) und INT2 $\rho = 0.80$ ($p = 0.133$). Beide $p$-Werte stammen aus dem exakten Permutationstest, weil die übliche Näherung bei fünf Punkten zu optimistisch ausfällt (Abschnitt~\ref{sec:statistics}). Auf den geprüften Prädiktor wurde bei der Zusammenstellung des Testfelds nicht selektiert, die Stichprobe bleibt aber klein: Bei $n = 5$ liegt der kleinstmögliche zweiseitige $p$-Wert bei $0.017$, sodass selbst eine perfekte Rangübereinstimmung die übliche Schwelle kaum unterschreiten könnte. Die Rangfolgen beider Bitbreiten unterscheiden sich allein im Paar Gemma/Mistral, dessen Werte bei INT2 dicht beieinanderliegen. Berichtet wird die gepoolte Auswertung, da sie beide Bitbreiten zusammenfasst (vgl.\ die Einordnung in Abschnitt~\ref{sec:limitations}).
+
+%% Abbildung erst nach dem ersten Absatz: Direkt nach der Ueberschrift loeste
+%% sie die Ausgaberoutine aus, bevor die Seite davor umbrach, und diese trug
+%% dann den Kolumnentitel von 4.4.
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\textwidth]{../results/figures/thesis/kurtosis_vs_ppl_delta.pdf}
+\caption{Betrag der Perplexitätsdifferenz $|\Delta\text{PPL}|$ über mittlerer Key-Kurtosis. Gefüllte Marker: INT2-HQQ; offene Marker: INT4-HQQ. Horizontale Linien: $|\Delta| = 0.01$ (verlustfrei, grün) und $|\Delta| = 1.0$ (kritisch, rot). Spearman $\rho$ und p-Wert annotiert.}
+\label{fig:kurtosis_predictor}
+\end{figure}
+
+Die Hypothese behauptet nicht nur einen Zusammenhang, sondern einen \emph{Vorsprung} gegenüber architekturellen Kennzahlen. Tabelle~\ref{tab:predictor_comparison} prüft das, indem sie dieselbe Rangkorrelation für die naheliegenden Alternativen bildet.
+
+\begin{table}[htbp]
+\centering
+\caption{Rangkorrelation der geprüften Prädiktoren mit $|\Delta\text{PPL}|$. Gepoolt: INT4- und INT2-Punkte gemeinsam ($n = 10$). Fett: der Prädiktor, der in allen drei Auswertungen vorn liegt.}
+\label{tab:predictor_comparison}
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Prädiktor} & $\rho$ \textbf{(INT4)} & $\rho$ \textbf{(INT2)} & $\rho$ \textbf{(gepoolt)} \\
+\midrule
+Key-Kurtosis $\bar{\kappa}$ & \textbf{0.90} & \textbf{0.80} & \textbf{0.76} \\
+GQA-Verhältnis & 0.45 & 0.45 & 0.28 \\
+Layerzahl & $-$0.50 & $-$0.30 & $-$0.49 \\
+Anzahl KV-Heads & 0.32 & $-$0.05 & 0.14 \\
+Parameterzahl & 0.10 & 0.30 & 0.05 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Die Key-Kurtosis liegt bei allen drei Auswertungen vorn. Die stärkste Alternative ist die Layerzahl, gepoolt mit $|\rho| = 0.49$ gegenüber $0.76$, und sie kehrt dabei das Vorzeichen um: Yi-1.5-9B hat mit 48~Layern die meisten und gehört zu den robusten Modellen. Für die Einzelwerte reicht der Stichprobenumfang von $n = 5$ Modellen nicht aus. Die Aussage der Tabelle liegt im Vergleich, nicht in den Einzelwerten. Das GQA-Verhältnis ist dabei gesondert zu lesen: Entlang dieser Größe wurde das Testfeld zusammengestellt (Abschnitt~\ref{sec:model_selection}), ihre Spannweite ist von allen architekturellen Kennzahlen also am gezieltesten ausgeschöpft. Selbst unter dieser für sie günstigen Bedingung bleibt sie mit $\rho = 0.28$ deutlich hinter der Kurtosis zurück.
+
+\textbf{H3a (Kurtosis als Prädiktor):} \textbf{Bestätigt.} Die Key-Kurtosis übertrifft alle geprüften architekturellen Kennzahlen deutlich, und der Zusammenhang hält auch innerhalb eines Modells (Abschnitt~\ref{subsec:layerwise}). Da das Testfeld nach dem GQA-Verhältnis und nicht nach der Kurtosis zusammengestellt wurde, stützt der $p$-Wert das Urteil, ohne es allein zu tragen: Die Kurtosis wurde an denselben fünf Modellen als Kandidat gefunden, an denen sie hier geprüft wird (Abschnitt~\ref{sec:statistics}). Einen Fall ordnet sie falsch ein: Qwen2-7B versagt bei INT4, obwohl seine Kurtosis unter der von Qwen3-8B liegt, das INT4 übersteht. Die Ursache ist dort eine Eigenschaft der Architektur, die die Kurtosis nicht erfasst (Abschnitt~\ref{sec:qwen2_ursache}).
+
+\textbf{H3b (Verteilungsform als Ursache):} \textbf{Widerlegt.} Die Rotation bringt die Kurtosis auf das Niveau einer Normalverteilung, senkt den Schaden aber nur um ein Viertel, während der Achsenwechsel ihn um 98\,\% senkt, ohne die Verteilung anzurühren (Abschnitt~\ref{sec:mechanismus_results}). Die Kurtosis misst das Symptom, benennt aber nicht den Hebel.
+
+Modelle mit nahezu normalverteilten Key-Tensoren ($\bar{\kappa} < 3$, Gemma-4-E4B) bleiben auch bei 2-Bit-Quantisierung praktisch verlustfrei, da das uniforme Quantisierungsgitter den gesamten relevanten Wertebereich effizient abdeckt. Modelle mit stark leptokurtischen Key-Tensoren ($\bar{\kappa} > 15$, Qwen2/Qwen3) erzeugen bei niedrigen Bitbreiten massive Informationsverluste, da Extremwerte den Skalierungsfaktor dominieren und die Auflösung für die kompakte Masse nahe Null reduzieren. Bei Qwen3-8B sind das seltene Ausreißer, bei Qwen2-7B vor allem konstante Anteile in wenigen Kanälen (Abschnitt~\ref{sec:qwen2_ursache}).
+
+Die ursprüngliche Hypothese, dass das GQA-Verhältnis die Quantisierungstoleranz bestimmt, war bereits in der Vorarbeit~\cite{behr2026kvquant} an vier Modellen gescheitert. Die hier erhobenen Daten bestätigen das an fünf Modellen. Yi-1.5-9B (GQA 8:1, $\kappa = 8.77$) toleriert INT2 besser als Qwen3-8B (GQA 4:1, $\kappa = 23.01$). Ein belastbarer Zusammenhang zwischen GQA-Verhältnis und Quantisierungstoleranz zeigt sich in diesen Daten nicht: Die Rangkorrelation bleibt mit $\rho = 0.45$ (INT4 wie INT2) deutlich hinter der Kurtosis zurück und fällt gepoolt auf $0.28$. Ob das Verhältnis bei bereits problematischen Verteilungen zusätzlich wirkt, lässt sich mit fünf Modellen nicht entscheiden.
+
+\textbf{Praxisrelevanz (H3a):} Die Kurtosis lässt sich mit einem einzigen Forward-Pass und wenigen Zeilen Code bestimmen (vgl.\ Listing~\ref{lst:kv_hooks}). Dies ermöglicht eine schnelle Einschätzung vorab, ob ein Modell aggressive Quantisierung toleriert, ohne für jede Bitbreite eine vollständige PPL-Evaluation über das Testkorpus durchführen zu müssen.
+
+\subsection{Layer-weise Validierung des Prädiktors}
+\label{subsec:layerwise}
+
+Die bisherige Auswertung vergleicht fünf Modelle, die sich in Größe, Trainingsdaten und Architektur unterscheiden. Die Kurtosis ist dort nur einer von vielen variierenden Faktoren. Derselbe Zusammenhang lässt sich jedoch auch \emph{innerhalb} eines Modells prüfen, wo diese Unterschiede entfallen. Möglich wird das, weil der KV-Cache der verwendeten Bibliothek aus einzelnen Layer-Objekten besteht und daher gemischt betrieben werden kann, mit quantisierten und unquantisierten Layern nebeneinander.\footnote{Skript \texttt{experiment\_layerwise.py} im Repositorium; Rohdaten unter \texttt{results/raw/layerwise/}. Die Auswahl greift auf die Layer-Kurtosis aus Abschnitt~\ref{sec:kv_dist_results} zurück (WikiText-2, 4096~Tokens) und erhebt sie nicht neu.} Für Qwen3-8B wird die Auswahl in zwei Varianten geführt: einmal über das gesamte Netz, wobei je 18 der 36~Layer quantisiert werden, und einmal positionskontrolliert mit je neun Layern aus derselben Netzhälfte. In beiden Varianten sind Anzahl und Bitbreite konstant, variiert wird allein die Key-Kurtosis der ausgewählten Gruppe.
+
+\begin{table}[htbp]
+\centering
+\caption{Layer-weise Quantisierung bei Qwen3-8B: ausgewählte Layer auf INT2, übrige Layer in FP16. Die Auswahl erfolgt nach Key-Kurtosis. Der obere Block quantisiert je die Hälfte des Netzes, der untere hält die Position konstant und variiert nur die Kurtosis. Fett: der Arbeitspunkt, auf den sich die Empfehlung im Text bezieht.}
+\label{tab:layerwise}
+\begin{tabular}{llrrr}
+\toprule
+\textbf{Auswahlbereich} & \textbf{Auswahl} & \textbf{Layer} & $\bar{\kappa}$ \textbf{der Gruppe} & $\Delta\text{PPL}$ \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Halbes Netz quantisiert}} \\
+gesamtes Netz & niedrigste Kurtosis & 18 & 5.94 & \textbf{+0.49} \\
+gesamtes Netz & höchste Kurtosis & 18 & 40.09 & +33.93 \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Position kontrolliert}} \\
+hintere Hälfte & niedrigste Kurtosis & 9 & 5.53 & +0.29 \\
+vordere Hälfte & niedrigste Kurtosis & 9 & 8.97 & +0.28 \\
+hintere Hälfte & höchste Kurtosis & 9 & 14.76 & +0.97 \\
+vordere Hälfte & höchste Kurtosis & 9 & 62.79 & +25.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Bei konstant gehaltener Position trennt die Kurtosis den Schaden um rund den Faktor~90 (vordere Hälfte). Umgekehrt bleibt die Position wirkungslos, sobald die Kurtosis vergleichbar ist: Die beiden kurtosisarmen Gruppen liegen mit $+0.28$ und $+0.29$ gleichauf, obwohl sie an entgegengesetzten Enden des Netzes sitzen. Die Netztiefe scheidet damit als eigenständige Erklärung aus. Dass die vorderen Layer empfindlicher wirken, liegt an ihrer höheren Kurtosis (Mittel 35.9 gegenüber 10.1).
+
+Der Effekt geht auch nicht auf einen einzelnen pathologischen Layer zurück. Für diesen Test dienen die neun \emph{netzweit} kurtosisreichsten Layer (0, 1, 4, 5, 6, 8, 10, 11 und 35). Sie sind nicht identisch mit der positionskontrollierten Neunergruppe der Tabelle, die statt Layer~35 den Layer~12 aus der vorderen Hälfte enthält. Layer~0 mit $\kappa = 148.7$ verursacht allein lediglich $\Delta = 1.44$, die übrigen acht dieser Gruppe zusammen $6.91$, alle neun gemeinsam jedoch $24.27$. Der Schaden ist also deutlich überadditiv: Quantisierungsfehler kurtosisreicher Layer verstärken sich gegenseitig, statt sich nur zu summieren. Als Kontrolle reproduziert die Quantisierung aller 36~Layer mit $\Delta = 43.70$ exakt den Wert aus Tabelle~\ref{tab:ppl_delta}.
+
+Daraus ergibt sich ein günstiger Arbeitspunkt für fragile Modelle: Werden nur die 18 kurtosisärmsten Layer quantisiert, sinkt der KV-Cache auf 58\,\% seiner FP16-Größe bei einem Qualitätsverlust von $\Delta = 0.49$ statt $43.70$ (Tabelle~\ref{tab:layerwise}, obere Hälfte). Die spiegelbildliche Auswahl der 18 kurtosisreichsten Layer kostet mit $\Delta = 33.93$ rund das Siebzigfache, bei identischer Cache-Ersparnis. Die in Abschnitt~\ref{sec:implications} skizzierte kurtosis-adaptive Strategie ist damit nicht nur plausibel, sondern an einem Modell belegt.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{KIVI: Asymmetrische Quantisierung}
+\label{sec:kivi_results}
+
+Die KIVI-Strategie~\cite{kivi2024} berechnet die Skalierungsparameter für Keys spaltenweise (per-channel, Axis~0) und für Values zeilenweise (per-token, Axis~1). Abschnitt~\ref{subsec:kivi} erläutert die beiden Achsen im Detail. Die Zero-Point-Behandlung ist in beiden verglichenen Konfigurationen identisch, es unterscheidet sie allein die Achse der Keys. Tabelle~\ref{tab:kivi} vergleicht INT2-HQQ (symmetrisch) mit INT2-KIVI bei identischer Bitbreite.
+
+\begin{table}[htbp]
+\centering
+\caption{INT2-HQQ vs. INT2-KIVI: $\Delta\text{PPL}$ und Verbesserungsfaktor. Negative Werte bedeuten eine Verbesserung gegenüber der FP16-Baseline; fett: der größte gemessene Verbesserungsfaktor.}
+\label{tab:kivi}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Modell} & $\Delta$\textbf{HQQ} & $\Delta$\textbf{KIVI} & \textbf{Faktor} & \textbf{Bewertung} \\
+\midrule
+Gemma-4-E4B & $-$0.189 & $-$0.037 & -- & beide verlustfrei \\
+Mistral-7B & 0.137 & 0.368 & 2.7$\times$ schlechter & HQQ besser \\
+Yi-1.5-9B & 0.210 & 0.875 & 4.2$\times$ schlechter & HQQ besser \\
+Qwen2-7B & 35926 & 2273 & 15.8$\times$ besser & beide unbrauchbar \\
+Qwen3-8B & 43.7 & 0.814 & \textbf{53.7$\times$ besser} & KIVI rettet \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{H5a (Achsenwechsel senkt den Schaden):} \textbf{Bestätigt.} Beide Modelle, die mit symmetrischer Achse versagen, verbessern sich: Qwen3-8B um 98\,\%, Qwen2-7B um 94\,\%.
+
+\textbf{H5b (Verbesserung genügt für Nutzbarkeit):} \textbf{Teilweise widerlegt.} Nur Qwen3-8B kehrt in die Größenordnung seines FP16-Werts zurück (9.16 gegenüber 8.35). Qwen2-7B bleibt nach der 16-fachen Verbesserung bei PPL 2280 gegenüber 6.26 und damit unbrauchbar. Eine dritte Beobachtung geht über beide Teile hinaus und wird im Folgenden mitgeführt: Bei den robusten Modellen wirkt der Achsenwechsel in die Gegenrichtung.
+
+Für Qwen3-8B ist KIVI transformativ: Die asymmetrische Quantisierung reduziert den INT2-Schaden von $|\Delta| = 43.7$ auf 0.81, ein rund 54-facher Verbesserungsfaktor. Das Modell wird dadurch bei INT2 praktisch nutzbar (PPL 9.16 vs. 8.35 FP16, +9.8\%).
+
+Für Qwen2-7B verbessert KIVI den Schaden ebenfalls deutlich (rund 16$\times$), aber das Ergebnis bleibt unbrauchbar (PPL 2280 gegenüber 6.26 bei FP16). Am Bias der Key-Projektion, der das Versagen des Modells bei vier Bit erklärt, liegt das nicht: Ohne seine großen Einträge sinkt die Perplexität unter KIVI zwar auf 1298, das Modell bleibt aber unbrauchbar (Abschnitt~\ref{sec:qwen2_ursache}). Warum Qwen2-7B bei zwei Bit auch mit getrennter Achse versagt, klärt diese Arbeit nicht auf.
+
+Für die robusten Modelle (Mistral-7B, Yi-1.5-9B) ist KIVI \emph{schlechter} als symmetrisches HQQ. Die per-channel Key-Quantisierung (Axis~0) ist bei gleichmäßig verteilten Tensoren weniger wirksam als die per-token-Variante (Axis~1), weil sie keine Ausreißerstruktur vorfindet, die sie isolieren könnte.
+
+Das Varianzverhältnis aus Tabelle~\ref{tab:kurtosis_summary} zeigt denselben Zusammenhang von der Verteilungsseite. Bei Mistral-7B liegt es im Modellmittel bei $\text{VR} = 0.67$ (kanalweise Varianz 1.97 gegenüber tokenweise 2.91), bei Yi-1.5-9B bei $0.55$; bei den beiden Qwen-Modellen fällt es auf $0.46$ und $0.50$. Je kleiner der Wert, desto stärker streut ein Token über seine Kanäle und desto mehr gewinnt eine kanalweise Gruppierung. Ein durchgehender Zusammenhang ist das allerdings nicht: Gemma-4-E4B erreicht mit $0.82$ den höchsten Wert und verträgt KIVI dennoch problemlos, und Qwen2-7B hat mit $0.46$ den niedrigsten, bleibt aber auch mit KIVI unbrauchbar. Das Verhältnis erklärt damit die Richtung des Effekts bei den mittleren Modellen, nicht seine Stärke.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% Unter der Überschrift blieben sonst nur drei Zeilen auf der Seite.
+\needspace{8\baselineskip}
+\section{Wirkmechanismus: Rotation und getrennte Quantisierung}
+\label{sec:mechanismus_results}
+
+Die bisherigen Abschnitte zeigen, dass die Key-Kurtosis den Quantisierungsschaden vorhersagt und dass ein Wechsel der Quantisierungsachse ihn bei Qwen3-8B nahezu beseitigt. Beides sind Beobachtungen an vorgefundenen Konfigurationen, und daraus folgt noch keine Ursache: Die fünf Modelle unterscheiden sich in vielem zugleich, sodass sich ein beobachteter Zusammenhang keiner einzelnen Eigenschaft zuschreiben lässt. Zwei zusätzliche Experimente gehen deshalb anders vor. Sie verändern an \emph{demselben} Modell einen einzigen Faktor und lassen alles Übrige unberührt. Ändert sich das Ergebnis, ist die Änderung diesem Faktor zuzurechnen, und bleibt es gleich, scheidet er als Ursache aus. Ein solcher kontrollierter Eingriff, der genau eine Größe entfernt oder neutralisiert, heißt \emph{Ablation}. Hier trennt er, woran der Schaden hängt: an der \emph{Form} der Key-Verteilung oder daran, \emph{welche} Werte sich einen Skalierungsfaktor teilen. Beide laufen auf Qwen3-8B bei INT2 mit der Konfiguration aus Abschnitt~\ref{subsec:quantconfig}, sodass sich alle Bedingungen unmittelbar vergleichen lassen. Die Rotation wird anschließend an Qwen2-7B wiederholt.
+
+Abbildung~\ref{fig:mechanismus_schema} stellt die beiden Eingriffe einander gegenüber, weil sie leicht zu verwechseln sind: Der eine sortiert um, der andere rechnet um.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.5,
+    every node/.style={font=\footnotesize},
+    grid cell/.style={fill=black!8, draw=black!40},
+    outlier/.style={fill=black!62, draw=black!40},
+    grp/.style={bhtBlue, very thick}]
+
+%% ================= (a) Achsenwahl =====================================
+\node[anchor=west, font=\footnotesize\bfseries] at (-1.6,7.35)
+      {(a) Achsenwahl: dieselben Zahlen, andere Gruppierung};
+
+\foreach \dx in {0,11} {
+  \foreach \x in {0,...,5} \foreach \y in {0,...,3}
+      \path[grid cell] (\dx+\x,\y) rectangle ++(1,1);
+  \foreach \y in {0,...,3}
+      \path[outlier] (\dx+3,\y) rectangle ++(1,1);
+  % Achsen. Abstand so gewaehlt, dass die Pfeile nicht an den Gruppenrahmen
+  % stossen, die links wie unten 0.1 ueber das Raster hinausragen.
+  \node[rotate=90, font=\scriptsize, anchor=south] at (\dx-1.05,2) {Tokens};
+  \draw[-{Latex[length=1.4mm]}, black!55] (\dx-0.7,4) -- (\dx-0.7,0);
+  \node[font=\scriptsize, anchor=north] at (\dx+3,-0.95) {Feature-Kanäle};
+  \draw[-{Latex[length=1.4mm]}, black!55] (\dx,-0.7) -- (\dx+6,-0.7);
+}
+
+% Gruppen: je eine Zeile (ein Token) bzw. je eine Spalte (ein Kanal)
+\foreach \y in {0,...,3} \draw[grp] (-0.1,\y+0.1) rectangle (6.1,\y+0.9);
+\foreach \x in {0,...,5} \draw[grp] (11+\x+0.1,-0.1) rectangle (11+\x+0.9,4.1);
+
+% Legende zum Ausreisser und zur Gruppe
+\node[font=\scriptsize, anchor=south west] at (-1.6,5.6)
+     {\tikz{\path[outlier] (0,0) rectangle (0.28,0.28);}\; Kanal mit großen Beträgen};
+\node[font=\scriptsize, anchor=south west] at (9.4,5.6)
+     {\tikz{\draw[grp] (0,0) rectangle (0.28,0.28);}\; eine Quantisierungsgruppe};
+
+% Beschriftung unter den Rastern
+\node[font=\footnotesize\bfseries, anchor=north] at (3,-1.85) {per-Token (\texttt{axis 1})};
+\node[align=center, anchor=north, text width=5.2cm] at (3,-2.55)
+     {eine Gruppe $=$ ein Token mit\\ allen seinen Kanälen\\
+      $\Rightarrow$ jede Gruppe enthält den Ausreißer};
+\node[font=\footnotesize\bfseries, anchor=north] at (14,-1.85) {per-Channel (\texttt{axis 0})};
+\node[align=center, anchor=north, text width=5.2cm] at (14,-2.55)
+     {eine Gruppe $=$ ein Kanal\\ über alle Tokens\\
+      $\Rightarrow$ der Ausreißer bleibt unter sich};
+
+%% ================= (b) Rotation =======================================
+\begin{scope}[yshift=-10.0cm]
+\node[anchor=west, font=\footnotesize\bfseries] at (-1.6,4.4)
+      {(b) Rotation: andere Zahlen im Cache, unveränderte Attention-Scores};
+
+\foreach \x/\h in {0/0.5, 1/0.35, 2/0.6, 3/3.2, 4/0.45, 5/0.55}
+    \path[fill=black!62] (\x+0.25,0) rectangle ++(0.5,\h);
+\draw[black!55] (-0.1,0) -- (6.1,0);
+\node[font=\footnotesize\bfseries, anchor=north] at (3,-0.35) {vor der Rotation};
+\node[align=center, anchor=north, text width=5.2cm] at (3,-1.05)
+     {ein einzelner Kanal trägt fast\\ den gesamten Betrag};
+
+\draw[-{Latex[length=2mm]}, thick] (6.4,1.5) --
+      node[above, font=\scriptsize, align=center] {Hadamard-\\Rotation} (10.6,1.5);
+
+\foreach \x/\h in {0/1.3, 1/1.15, 2/1.4, 3/1.25, 4/1.2, 5/1.35}
+    \path[fill=black!35] (11+\x+0.25,0) rectangle ++(0.5,\h);
+\draw[black!55] (10.9,0) -- (17.1,0);
+\node[font=\footnotesize\bfseries, anchor=north] at (14,-0.35) {nach der Rotation};
+\node[align=center, anchor=north, text width=5.2cm] at (14,-1.05)
+     {derselbe Betrag, verteilt auf alle Kanäle\\
+      die Drehung hebt sich beim Vergleich\\
+      von Query und Key wieder auf};
+\end{scope}
+
+\end{tikzpicture}
+\caption{Die beiden kontrollierten Eingriffe im Vergleich. Sie sind leicht zu verwechseln, unterscheiden sich aber grundlegend: (a) sortiert dieselben Werte neu in Gruppen, (b) ersetzt sie durch andere, indem eine Hadamard-Matrix jede Dimension als gleichgewichtete Mischung aller übrigen neu bildet. Beides an einem Ausschnitt von vier Tokens und sechs Kanälen; die tatsächlichen Gruppen umfassen 64~Werte (Abschnitt~\ref{subsec:quantconfig}). Der Befund dieses Abschnitts ist, dass (a) den Schaden nahezu beseitigt und (b) ihn kaum senkt.}
+\label{fig:mechanismus_schema}
+\end{figure}
+
+\textbf{Rotation:} Eine orthogonale Rotation verändert die Verteilungsform, ohne das Modell anzutasten. Für eine orthogonale Matrix $H$ gilt
+\begin{equation}
+(QH)(KH)^\top = Q H H^\top K^\top = QK^\top,
+\label{eq:rotation_invariance}
+\end{equation}
+die Attention-Scores bleiben also unverändert, sofern Queries und Keys gleich rotiert werden. Gewählt wird dafür eine Hadamard-Matrix. Das ist eine quadratische Matrix, deren Einträge sämtlich $+1$ oder $-1$ sind und deren Zeilen paarweise senkrecht aufeinander stehen. Nach Division durch $\sqrt{d_h}$ ist sie orthogonal und erfüllt damit die Voraussetzung von Gleichung~\ref{eq:rotation_invariance}. Sie wird weder trainiert noch an die Daten angepasst, sondern steht mit ihrer Kantenlänge fest: Ist diese eine Zweierpotenz, erzeugt die Sylvester-Konstruktion sie rekursiv aus $H_1 = (1)$ über
+\begin{equation}
+H_{2n} = \begin{pmatrix} H_n & H_n \\ H_n & -H_n \end{pmatrix}, \qquad H = \frac{1}{\sqrt{d_h}} H_{d_h} .
+\label{eq:hadamard}
+\end{equation}
+Verwendet wird die Matrix der Head-Dimension, bei Qwen3-8B also $d_h = 128$ und damit $2^7$. Weil alle Einträge denselben Betrag tragen, ist jede Ausgabedimension eine gleichgewichtete Kombination aller Eingabedimensionen: Ein einzelner großer Wert fällt nicht auf wenige Kanäle, sondern wird maximal gleichmäßig verteilt. Zugleich lässt sich die Transformation schnell berechnen. Rotationsbasierte Quantisierungsverfahren wie QuaRot~\cite{quarot2024} nutzen denselben Ansatz, dort allerdings als Bestandteil des Verfahrens und nicht als Prüfeingriff. Die Rotation verteilt hier einzelne Ausreißer über alle Dimensionen: Sie senkt die mittlere Key-Kurtosis von $23.01$ auf $-0.27$ und den größten beobachteten Betrag um den Faktor acht (von $236.6$ auf $28.3$).\footnote{Skript \texttt{experiment\_rotation.py} im Repositorium; Rohdaten unter \texttt{results/raw/rotation/}. Die Kurtosis stammt aus derselben Stichprobe wie Tabelle~\ref{tab:kurtosis_summary} (WikiText-2, 4096~Tokens), der größte Betrag entspricht dem aus Tabelle~\ref{tab:qwen_layer0}.} Dass der Mittelwert sogar leicht unter null fällt, die Verteilungsränder also etwas leichter sind als bei einer Normalverteilung, folgt aus der Rotation selbst. Sie schreibt den großen Wert eines Ausreißerkanals mit gleichem Betrag, $\pm c/\sqrt{d_h}$, in jede Dimension, sodass sich die Werte um zwei Beträge sammeln. Eine Verteilung aus nur zwei Punkten hätte die Excess-Kurtosis $-2$. Je ausgeprägter der Ausreißer, desto deutlicher der Effekt: Layer~0 fällt von $148.7$ auf $-1.66$, und über alle 36~Layer liegt die Kurtosis nach der Rotation umso tiefer, je höher sie vorher war (Spearman $\rho = -0.84$, $n = 36$, berechnet wie in Abschnitt~\ref{sec:statistics}; weil die Layer eines Modells nicht unabhängig sind, ist der zugehörige $p$-Wert nur als Größenordnung zu lesen). Der Ausreißer ist damit nicht beseitigt, sondern auf alle Kanäle verteilt, und er bestimmt die Schrittweite des Quantisierungsgitters weiterhin, nun in jeder Gruppe.
+
+\textbf{Getrennte Quantisierung:} Der zweite Eingriff quantisiert Keys und Values einzeln statt gemeinsam. Die verwendete Bibliothek koppelt beide Seiten in einem gemeinsamen Cache-Layer, sodass dafür eine eigene Layer-Klasse nötig war.\footnote{Skript \texttt{experiment\_kv\_split.py} im Repositorium; Rohdaten unter \texttt{results/raw/kv\_split/}.}
+
+\begin{table}[htbp]
+\centering
+\caption{Eingriffe in den Quantisierungsmechanismus bei Qwen3-8B, INT2 mit HQQ (Gruppengröße 64, Residual 128). Die als \emph{Kontrolle} markierten Zeilen prüfen die Implementierung und tragen keine inhaltliche Aussage.}
+\label{tab:mechanismus}
+\begin{tabular}{llrr}
+\toprule
+\textbf{Bedingung} & \textbf{Variierter Faktor} & \textbf{PPL} & $\Delta\text{PPL}$ \\
+\midrule
+FP16 & Referenz & 8.3489 & -- \\
+INT2, Keys und Values & keiner & 52.0538 & $+43.7049$ \\
+\midrule
+Rotation ohne Quantisierung & Kontrolle & 8.3489 & $\pm 0.0000$ \\
+Rotation und INT2 & Verteilungsform & 41.4452 & $+33.0963$ \\
+\midrule
+INT2 nur auf Keys & Cache-Seite & 43.4738 & $+35.1249$ \\
+INT2 nur auf Values & Cache-Seite & 8.3602 & $+0.0113$ \\
+Nachbau, beide Seiten & Kontrolle & 52.0538 & $+43.7049$ \\
+\midrule
+INT2 mit KIVI & Quantisierungsachse & 9.1625 & $+0.8136$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Die beiden Kontrollzeilen sichern die Aussagekraft der übrigen ab. Die Rotation ohne Quantisierung muss die Referenz-Perplexität exakt treffen; andernfalls wäre die Rotation falsch implementiert und jede weitere Zeile wertlos. Sie trifft sie auf vier Nachkommastellen. Die nachgebaute Cache-Klasse mit beiden quantisierten Seiten muss den Wert der unveränderten Bibliothek reproduzieren, und auch das gelingt stellengleich.
+
+Inhaltlich ergeben sich aus Tabelle~\ref{tab:mechanismus} drei Befunde:
+
+\begin{itemize}
+    \item \textbf{Verteilungsform ohne erklärende Kraft:} Die Rotation bringt die Kurtosis auf das Niveau einer Normalverteilung, senkt den Schaden aber nur von $\Delta = 43.70$ auf $33.10$, also um ein Viertel. Der Achsenwechsel senkt ihn auf $0.81$, ohne die Verteilung überhaupt anzurühren.
+    \item \textbf{Ursprung des Schadens auf der Key-Seite:} Allein quantisiert kosten die Keys $\Delta = 35.12$, die Values $\Delta = 0.011$, und das bei identischer Achse und Gruppengröße. Die Kurtosis trennt die beiden Seiten dabei nicht: Qwen3-8B trägt auf der Value-Seite eine mittlere Kurtosis von $10.88$ und erreicht dort im Maximum $130.1$, liegt damit also über der Key-Kurtosis von Mistral-7B ($7.12$) und Yi-1.5-9B ($8.77$). Diese beiden zahlen für ihre Keys bei zwei Bit rund $0.1$ bis $0.2$, Qwen3-8B für seine Values $0.011$. Höhere Kurtosis geht hier also mit einem um mehr als eine Größenordnung geringeren Schaden einher.
+    \item \textbf{Keine additive Zerlegbarkeit:} Keys und Values einzeln summieren sich auf $35.14$, gemeinsam sind es $43.70$. Etwa ein Fünftel entsteht erst im Zusammenspiel beider Seiten.
+\end{itemize}
+
+\textbf{Übertragung auf ein zweites Modell:} Der Rotationseingriff wurde an Qwen2-7B wiederholt, dort bei INT4, weil dieses Modell bereits auf dieser Stufe versagt.\footnote{Rohdaten unter \texttt{results/raw/rotation/}; die Kurtosis stammt wie bei Qwen3-8B aus der Stichprobe von Tabelle~\ref{tab:kurtosis_summary}. Zwei frühere Läufe scheiterten an der Kontrollbedingung: Dort wich die Perplexität der reinen Rotation um $0.70$ von der Referenz ab, die Rotation war also fehlerhaft implementiert, und die zugehörigen Zahlen wurden verworfen.} Die Kontrolle trifft die Referenz-Perplexität von $6.2642$ stellengleich, die mittlere Key-Kurtosis sinkt von $19.57$ auf $0.50$. Unter null fällt sie hier nicht, und anders als bei Qwen3-8B kehrt sich die Rangfolge der Layer nicht um ($\rho = 0.58$, $n = 28$): Die Sammlung um zwei Beträge tritt also nicht bei jedem Modell auf. Der Schaden geht dabei von $\Delta = 3051.56$ auf $2877.64$ zurück, also um $5.7\,\%$. Das Bild aus dem Qwen3-Experiment wiederholt sich damit in verschärfter Form: Die Verteilungsform lässt sich vollständig glätten, ohne den Schaden nennenswert zu verringern. Passend dazu geht das Versagen von Qwen2-7B nicht auf die Verteilungsform zurück, sondern auf einen konstanten Anteil in den Keys, den die Rotation nur umverteilt (Abschnitt~\ref{sec:qwen2_ursache}).
+
+Abschnitt~\ref{subsec:mechanismus} ordnet diese Befunde ein.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\needspace{8\baselineskip}
+\section{Ursache des Qwen2-Versagens}
+\label{sec:qwen2_ursache}
+
+Qwen2-7B versagt bei INT4, obwohl seine Kurtosis unter der von Qwen3-8B liegt, das diese Stufe übersteht (Abschnitt~\ref{sec:ppl_analysis}). Keine der Verteilungskennzahlen löst diese Umkehrung auf, und auch der Achsenwechsel macht das Modell nicht brauchbar (Abschnitt~\ref{sec:kivi_results}). Zwei weitere Eingriffe klären den Fall nach demselben Prinzip wie die Experimente des vorigen Abschnitts: Der erste bestimmt, \emph{wo} im Modell der Schaden entsteht, der zweite, \emph{wodurch}.
+
+\textbf{Ort des Schadens:} Der erste Eingriff nimmt einzelne Layer von der Quantisierung aus oder quantisiert ausschließlich sie. Messkette und Konfiguration entsprechen der Hauptmessung.\footnote{Skript \texttt{experiment\_\allowbreak layer\_\allowbreak exclusion.py} im Repositorium; Rohdaten unter \texttt{results/\allowbreak raw/\allowbreak layer\_\allowbreak exclusion/}. Die Kontrollzeile mit allen Layern trifft den Wert der Haupttabelle.} Geprüft werden drei Layer, die sich aus der Verteilungsmessung anbieten: Layer~0, der kurtosisreichste Layer~19 und Layer~27, der mit einem Betrag von $410.8$ den größten Key-Wert beider Qwen-Modelle trägt.
+
+\begin{table}[htbp]
+\centering
+\caption{Qwen2-7B: Schaden, wenn einzelne Layer von der Quantisierung ausgenommen oder allein quantisiert werden (HQQ, Gruppengröße 64, Residual 128). ``--'' = nicht gemessen.}
+\label{tab:qwen2_layer}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Quantisierte Layer} & $\Delta\text{PPL}$ \textbf{INT4} & $\Delta\text{PPL}$ \textbf{INT2} \\
+\midrule
+alle 28 (Kontrolle) & $3051.56$ & $35926.26$ \\
+alle außer Layer~0 & $0.40$ & $241.31$ \\
+nur Layer~0 & $2945.28$ & $4900.10$ \\
+alle außer Layer~19 (höchste Kurtosis) & $3065.18$ & -- \\
+alle außer Layer~27 (größter Betrag) & $2956.03$ & -- \\
+nur Layer~27 & $0.39$ & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Bei INT4 trägt Layer~0 den Schaden praktisch allein (Tabelle~\ref{tab:qwen2_layer}). Quantisiert man nur ihn, entstehen $2945.28$ der $3051.56$, also 97\,\%; bleibt er in FP16, fällt der Schaden auf $\Delta = 0.40$ und damit in die Größenordnung der übrigen Modelle. Weder der kurtosisreichste Layer noch der mit dem größten Betrag spielt dabei eine Rolle. Bei zwei Bit dominiert Layer~0 ebenfalls, ist aber nicht mehr allein verantwortlich: Ohne ihn bleiben $\Delta = 241.31$, weil bei dieser Bitbreite auch die übrigen Layer spürbar beitragen. Qwen3-8B verhält sich an derselben Stelle gegensätzlich. Dort verursacht Layer~0 allein selbst bei zwei Bit lediglich $\Delta = 1.44$ (Abschnitt~\ref{subsec:layerwise}), obwohl er den Layer~0 von Qwen2-7B in Kurtosis, Betrag und Dynamic Range weit übertrifft (Tabelle~\ref{tab:qwen_layer0}).
+
+\textbf{Ursache:} Qwen2-7B besitzt als einziges Modell des Testfelds einen Bias in der Key-Projektion. Qwen3-8B und Gemma-4-E4B normieren ihre Keys stattdessen, Mistral-7B und Yi-1.5-9B verzichten auf beides. In Layer~0 erreicht dieser Bias Beträge bis $166$, und die gemessenen Extremwerte der Keys liegen mit $-161.4$ und $167.4$ fast genau darauf. Die großen Einträge sitzen gebündelt auf den Kanälen mit den niedrigsten RoPE-Frequenzen, in drei der vier KV-Heads etwa auf den Kanälen 55 bis 63 und 120 bis 127. Diese Kanäle drehen sich über den gesamten gemessenen Kontext kaum, der Bias nimmt dort also in jedem Token nahezu denselben Wert an. Die Varianzstruktur des Layers bestätigt das: Innerhalb eines Kanals streuen die Werte über die Tokens mit einer Varianz von $1.65$, innerhalb eines Tokens über die Kanäle mit $658$. Auch die einzige Kennzahl, in der Qwen2-7B vorn lag, findet hier ihre Erklärung. 21 der 512 Bias-Einträge liegen jenseits von $3\sigma$ des Layers, das sind $4.10\,\%$; gemessen wurden $4.08\,\%$ der Key-Werte jenseits dieser Schwelle (Abschnitt~\ref{sec:ppl_analysis}).
+
+Für die Attention ist ein solcher Anteil nahezu bedeutungslos. Er verschiebt für eine gegebene Query alle Attention-Werte um denselben Betrag, und die Softmax ist gegen eine solche Verschiebung unempfindlich. Für die per-Token-Quantisierung ist er dagegen bestimmend, denn er legt in jeder Gruppe den Wertebereich fest. Die übrigen Anteile der Keys, die die eigentliche Information über das Token tragen, streuen um wenige Einheiten und fallen bei 16 Stufen über einen Bereich, der in einzelnen Gruppen 300 übersteigt, weitgehend auf dieselbe Stufe.
+
+\textbf{Gegenprobe:} Trifft diese Erklärung zu, muss sich der Schaden beheben lassen, ohne die Quantisierung anzufassen. Der zweite Eingriff setzt deshalb die 33 Bias-Einträge von Layer~0 mit einem Betrag über 50 auf null und lässt alles Übrige unverändert.\footnote{Skript \texttt{experiment\_key\_bias.py} im Repositorium; Rohdaten unter \texttt{results/raw/key\_bias/}.}
+
+\begin{table}[htbp]
+\centering
+\caption{Qwen2-7B: Perplexität mit und ohne die großen Bias-Einträge der Key-Projektion in Layer~0 (Betrag über 50, 33 von 512 Einträgen). Übrige Konfiguration wie in Tabelle~\ref{tab:qwen2_layer}. ``--'' = nicht gemessen.}
+\label{tab:qwen2_bias}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Key-Bias in Layer~0} & \textbf{FP16} & \textbf{INT4} & \textbf{INT2} & \textbf{INT2-KIVI} \\
+\midrule
+unverändert & $6.2642$ & $3057.82$ & $35932.52$ & $2279.56$ \\
+große Einträge auf null & $6.2673$ & $7.68$ & $42975.09$ & $1298.25$ \\
+gesamter Bias auf null & $13453.73$ & $13451.75$ & -- & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Tabelle~\ref{tab:qwen2_bias} zeigt, dass beide Vorhersagen eintreffen. In FP16 ändert sich die Perplexität um $0.003$; der entfernte Anteil trägt also keine Information, die das Modell nutzt. Unter INT4 fällt der Schaden von $3051.56$ auf $1.42$. Bei zwei Bit hilft die Gegenprobe dagegen nicht: Ohne die großen Einträge bleibt das Modell mit HQQ wie mit KIVI unbrauchbar. Das deckt sich mit Tabelle~\ref{tab:qwen2_layer}, nach der bei dieser Bitbreite auch die übrigen Layer versagen. Der Key-Bias erklärt damit das Versagen bei vier Bit, nicht den Zusammenbruch bei zwei. Die letzte Zeile grenzt den Befund auf die langsam drehenden Kanäle ein: Setzt man den \emph{gesamten} Bias von Layer~0 auf null, bricht bereits die FP16-Perplexität auf über $13\,000$ ein. Auf den schnell rotierenden Kanälen ist der Bias kein konstanter Anteil mehr, sondern trägt Information.
+
+\textbf{Einordnung:} Damit erklärt sich, warum die Kurtosis diesen Fall verfehlt. Sie misst, wie stark einzelne seltene Werte vom Rest abweichen. Der Bias erzeugt keine seltenen Ausreißer, sondern große Werte, die in jedem Token in denselben Kanälen stehen. Die Verteilung des Layers wird dadurch breit, aber nicht besonders randlastig, und seine Kurtosis liegt mit $17.9$ unter der von sechs anderen Layern desselben Modells. Auch der geringe Nutzen der Rotation bei Qwen2-7B (Abschnitt~\ref{sec:mechanismus_results}) passt dazu: Sie verteilt den konstanten Anteil auf alle Kanäle eines Heads, statt ihn zu entfernen, sodass er den Wertebereich jeder Gruppe weiterhin mitbestimmt. Die Ursache ist eine Eigenschaft der Architektur und lässt sich an den Gewichten ablesen, ohne eine einzige Messung am Cache. Belegt ist der Mechanismus allerdings nur an einem Modell und nur für die Perplexität. Ob der Retrieval-Kollaps von Qwen2-7B (Abschnitt~\ref{sec:needle_results}) dieselbe Ursache hat, wurde nicht geprüft.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Durchsatz-Analyse}
+\label{sec:throughput_results}
+
+\begin{table}[htbp]
+\centering
+\caption{Prefill-Latenz (ms) und Decode-Durchsatz (Tok/s) bei 32768 Tokens Kontextlänge. KIVI bezeichnet die INT2-Konfiguration mit getrennten Achsen.}
+\label{tab:throughput}
+\small
+\begin{tabular}{lrrrrrrrrrr}
+\toprule
+ & \multicolumn{5}{c}{\textbf{Prefill (ms)}} & \multicolumn{5}{c}{\textbf{Decode (Tok/s)}} \\
+\cmidrule(lr){2-6} \cmidrule(lr){7-11}
+\textbf{Modell} & \textbf{FP16} & \textbf{INT8} & \textbf{INT4} & \textbf{INT2} & \textbf{KIVI} & \textbf{FP16} & \textbf{INT8} & \textbf{INT4} & \textbf{INT2} & \textbf{KIVI} \\
+\midrule
+Gemma-4-E4B & 7122 & 8100 & 8344 & 8503 & 8463 & 6.0 & 6.0 & 5.7 & 5.7 & 5.7 \\
+Mistral-7B & 9855 & 11680 & 12735 & 12828 & 12826 & 9.4 & 7.7 & 7.1 & 6.9 & 6.9 \\
+Yi-1.5-9B & 5328 & 6109 & 6808 & 6803 & 6723 & 35.9 & 20.3 & 17.6 & 15.9 & 16.5 \\
+Qwen2-7B & 3378 & 4144 & 4420 & 4548 & 4501 & 57.0 & 32.5 & 28.3 & 25.5 & 25.8 \\
+Qwen3-8B & 5171 & 5697 & 6569 & 7213 & 6844 & 34.6 & 16.7 & 14.2 & 13.2 & 13.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{H6a (Asymmetrie zwischen den Phasen):} \textbf{Bestätigt.} Verglichen werden beide Phasen in derselben Größe, nämlich benötigter Zeit: Bei 32k~Tokens steigt die Prefill-Latenz um bis zu 40\,\%, die Zeit je erzeugtem Token dagegen um bis zu 162\,\% (Qwen3-8B, Durchsatz von 34.6 auf 13.2~Tok/s). Als Durchsatz ausgedrückt entspricht das einem Rückgang um 62\,\%. Rate und Latenz sind dabei auseinanderzuhalten, weil sich ihre Prozentwerte nicht unmittelbar vergleichen lassen.
+
+\textbf{H6b (Prefill nahezu unbeeinflusst):} \textbf{Widerlegt.} Die Prefill-Latenz steigt bei 32k~Tokens um 10 bis 40\,\%, bei kurzen Kontexten um ein Vielfaches davon. Quantisierung kostet Durchsatz in beiden Phasen.
+
+\textbf{Prefill-Latenz:} Bei 32k~Tokens erhöht die Quantisierung die Prefill-Latenz um 10--40\%, da der Quantisierungsschritt (Skalierung, Rundung, Packing) nach jeder Attention-Berechnung den KV-Cache komprimiert. Der Overhead wächst tendenziell mit sinkender Bitbreite: INT8 kostet 10--23\%, INT4 17--31\% und INT2 19--40\%, da die Bit-Packing-Operationen aufwändiger sind. Die Staffelung ist allerdings nicht durchgehend monoton: Bei Yi-1.5-9B liegen INT4 und INT2 mit 6808 gegenüber 6803~ms gleichauf.
+
+Der relative Overhead sinkt dabei mit der Kontextlänge. Die genannte Spanne gilt nur für die längste gemessene Stufe. Bei 4096~Tokens liegt derselbe Aufschlag bei 47--103\% (INT8) und 110--204\% (INT2), also um ein Vielfaches höher. Die vollständigen Werte stehen in Tabelle~\ref{tab:profiling_all} in Anhang~\ref{app:measurements}. Der Grund ist ein Verhältnis zweier unterschiedlich wachsender Größen: Der Quantisierungsaufwand ist proportional zur Zahl der Cache-Einträge und wächst linear mit der Kontextlänge, die Prefill-Latenz insgesamt dagegen überlinear: Von 4096 auf 32768~Tokens, also um den Faktor acht, steigt sie in FP16 um das 11.3- bis 23.3-Fache. Mit zunehmender Sequenzlänge verschiebt sich das Verhältnis daher zugunsten der Attention, und der Quantisierungsschritt fällt relativ weniger ins Gewicht. Für die Praxis kehrt das die naheliegende Erwartung um: Die Quantisierungskosten im Prefill sind bei kurzen Kontexten am höchsten, also gerade dort, wo der Speichergewinn am kleinsten ist.
+
+\textbf{Decode-Durchsatz:} In der autoregressiven Phase muss der quantisierte KV-Cache bei jedem Token dequantisiert werden. Die Kosten hängen stark vom Ausgangsniveau ab: Bei den durchsatzstarken Modellen (Qwen2: 57.0, Yi: 35.9, Qwen3: 34.6~Tok/s in FP16) halbiert INT8 den Durchsatz annähernd ($-$43 bis $-$52\%), INT4 kostet 50--59\% und INT2 bis zu 62\%. Bei den ohnehin langsameren Modellen fällt der relative Verlust kleiner aus (Mistral: $-$18\% bei INT8 und $-$24\% bei INT4; Gemma: unverändert bei INT8, $-$5\% ab INT4). Das Muster ist konsistent mit einem weitgehend festen Dequantisierungs-Aufwand pro Token und Layer, der bei kurzen Schrittzeiten relativ stärker ins Gewicht fällt.
+
+\textbf{Netto-Effekt:} Innerhalb eines ausreichenden VRAM-Budgets ist Quantisierung ein Tausch von Qualität und Durchsatz gegen Speicher. Ihr Nutzen liegt nicht in der Geschwindigkeit, sondern im Speicher-Headroom: Sie macht Konfigurationen lauffähig, die sonst nicht in das Budget passen, sei es auf einer kleineren Karte, bei längerem Kontext oder mit mehr parallelen Sequenzen (vgl.\ Abschnitt~\ref{sec:pareto_results}).
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Needle-in-a-Haystack}
+\label{sec:needle_results}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\textwidth]{../results/figures/thesis/needle_comparison.pdf}
+\caption{Needle-in-a-Haystack Retrieval-Erfolgsrate (\%) für alle Modell-Quantisierungs-Kombinationen, aggregiert über alle gemessenen Kontextlängen (RULER-Rauschen, 20 Proben je Konfiguration).}
+\label{fig:needle}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering
+\caption{Needle-in-a-Haystack: erfolgreiche Abrufe je Konfiguration, absolut über 20 Versuche (vier Kontextlängen mal fünf Needle-Positionen). Fett hervorgehoben ist die Konfiguration, bei der beide Qualitätsmetriken am weitesten auseinanderfallen: Qwen3-8B behält bei INT2 alle Treffer, während seine Perplexität um Faktor sechs steigt (Tabelle~\ref{tab:ppl_main}).}
+\label{tab:needle}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Modell} & \textbf{FP16} & \textbf{INT8} & \textbf{INT4} & \textbf{INT2} & \textbf{INT2-KIVI} \\
+\midrule
+Gemma-4-E4B & 20/20 & 20/20 & 20/20 & 20/20 & 20/20 \\
+Mistral-7B & 10/20 & 10/20 & 10/20 & 10/20 & 7/20 \\
+Yi-1.5-9B & 12/20 & 12/20 & 11/20 & 7/20 & 4/20 \\
+Qwen2-7B & 20/20 & 20/20 & 0/20 & 0/20 & 0/20 \\
+Qwen3-8B & 20/20 & 20/20 & 20/20 & \textbf{20/20} & 20/20 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Der Needle-in-a-Haystack-Test (Abbildung~\ref{fig:needle}) evaluiert die Fähigkeit, eine spezifische Information aus einem langen Kontext zu extrahieren, ein praxisrelevantes Downstream-Szenario jenseits der statistischen PPL-Metrik. Das Protokoll steht in Abschnitt~\ref{sec:needle_protocol}.
+
+Bei der Lesart ist die Stichprobengröße zu beachten: Auf jede Kontextlänge entfallen fünf Versuche, sodass eine Erfolgsrate nur in Schritten von 20~Prozentpunkten auflöst. Belastbar sind daher die kategorischen Befunde, bei denen alle oder keiner der Versuche gelingen. Einzelne Zwischenwerte werden im Folgenden nicht als Verlauf interpretiert.
+
+\Needspace*{5\baselineskip}
+\textbf{Reichweitengrenzen und ihre Folgen für die Aussagekraft:} Bei Mistral-7B und Yi-1.5-9B liegt bereits die FP16-Baseline unter 20/20, weil Attention-Fenster beziehungsweise trainierter Positionsbereich Treffer außerhalb ihrer Reichweite ausschließen (Abschnitt~\ref{sec:kv_measurement}). Das begrenzt die Auflösung des Tests, verfälscht ihn aber nicht, denn verglichen wird je Modell gegen dessen eigene FP16-Baseline, sodass der Reichweiteneffekt in der Differenz entfällt. Ein Abgleich Versuch für Versuch bestätigt das über alle 25 Modell-Konfigurations-Kombinationen: Jeder unter Quantisierung verlorene Versuch ist einer, den FP16 an derselben Position und Kontextlänge bestanden hat, und in keinem einzigen Fall gelingt ein Versuch, den FP16 verfehlt hat. Die Einschränkung wirkt damit einseitig: Für Mistral-7B bleiben 10 der 20~Versuche aussagekräftig, für Yi-1.5-9B 12. In den übrigen kann ein Quantisierungsschaden nicht sichtbar werden. Der Test unterschätzt den Schaden bei diesen beiden Modellen also eher, als dass er ihn erzeugte. Für Gemma-4-E4B, Qwen2-7B und Qwen3-8B trifft FP16 alle 20~Versuche. Dort steht die volle Auflösung zur Verfügung.
+
+Die Needle-Ergebnisse korrelieren teilweise mit der PPL-Degradierung, offenbaren aber zusätzliche Aspekte:
+
+\textbf{Quantisierung als Retrieval-Kollaps bei fragilen Modellen:} Qwen2-7B erreicht bei FP16 und INT8 volle 100\% (20/20 über alle Kontextlängen bis 32k), kollabiert aber bei INT4, INT2 und INT2-KIVI vollständig auf 0\%. Der Retrieval-Kollaps folgt damit exakt dem PPL-Kollaps (Tabelle~\ref{tab:ppl_main}): Wo die Quantisierung die Sprachmodellierung zerstört, bricht auch die Informationsextraktion zusammen.
+
+\textbf{Quantisierungs-Robustheit des Retrievals:} Bei Mistral-7B ist die Erfolgsrate über FP16, INT8, INT4 und INT2 identisch (jeweils 50\%). Dass die Rate mit der Kontextlänge fällt (5, 3, 1 und 1 Treffer bei 4k, 8k, 16k und 32k), ist kein Quantisierungseffekt, denn alle vier Bitbreiten zeigen denselben Verlauf. Ursache ist das 4096-Token-Fenster der Sliding-Window-Attention. Die Aufschlüsselung nach der Position des Needles bestätigt das: In 19 der 20 Versuche wird es genau dann gefunden, wenn es innerhalb der letzten 4096~Tokens liegt, und zwar bei allen vier Bitbreiten an denselben Positionen. Der eine Versuch, der die Regel bricht, liegt bei 16384~Tokens und Tiefe 75\,\% vier Tokens innerhalb der Fenstergrenze und schlägt fehl. Erst INT2-KIVI senkt die Rate auf 35\%. Dieser Rückgang ist kein Fenstereffekt, denn die drei zusätzlich verlorenen Versuche liegen mit 2041 bis 4090~Tokens Abstand zum Sequenzende sämtlich innerhalb des Fensters.
+
+\textbf{Kontextfenster-Grenzen:} Yi-1.5-9B ist mit \texttt{max\_\allowbreak position\_\allowbreak embeddings}~$= 4096$ das einzige Modell des Testfelds, dessen Attention bei den gemessenen Kontextlängen nachweislich Positionsabstände jenseits seiner Trainingslänge sieht. Für Mistral-7B gibt die Veröffentlichung zwar nur 8192~Tokens Kontextlänge an~\cite{mistral7b2023}, sein Attention-Fenster begrenzt jeden Abstand aber auf 4096 (Abschnitt~\ref{sec:model_selection}). Bei Yi-1.5-9B ist die Quantisierung für das Retrieval bei 4096~Tokens, also innerhalb der Trainingslänge, folgenlos: FP16, INT8, INT4 und INT2 erreichen jeweils 5/5, allein INT2-KIVI verfehlt einen Versuch. Ab 8192~Tokens bricht bereits die FP16-Baseline ein (5, 2 und 0 Treffer bei 8k, 16k und 32k), was den Fenstereffekt belegt und nicht der Quantisierung anzulasten ist. INT8 folgt diesem Verlauf deckungsgleich, INT4 weicht um einen einzelnen Versuch ab (11/20), was bei fünf Versuchen je Stufe nicht als Effekt zu lesen ist (Abschnitt~\ref{sec:needle_protocol}).
+
+Für INT2 (2, 0, 0) und INT2-KIVI (0, 0, 0) fällt der Einbruch dagegen früher aus als bei FP16. Ob das ein zusätzlicher Quantisierungseffekt ist oder eine Wechselwirkung mit dem Betrieb außerhalb des trainierten Positionsbereichs, lässt sich an diesen Daten nicht entscheiden: Beide Faktoren wirken dort gleichzeitig, und eine Trennung würde eine Long-Context-Variante desselben Modells erfordern. Belastbar ist daher nur die Aussage für 4096~Tokens.
+
+\textbf{Vollständige Robustheit:} Gemma-4-E4B und Qwen3-8B erreichen 20/20 in allen Quantisierungsstufen und über alle Kontextlängen bis 32k, bemerkenswerterweise auch Qwen3-8B bei INT2-HQQ, dessen PPL auf 52 kollabiert. Das Retrieval einer prominenten Einzelinformation toleriert offenbar mehr Quantisierungsrauschen als die feinkörnige Next-Token-Vorhersage.
+
+Die beiden Metriken stimmen dort überein, wo beide zusammenbrechen, und fallen sonst auseinander. Bei Qwen2-7B kollabieren beide gemeinsam, dort ist die Aussage eindeutig. Bei Qwen3-8B mit INT2-HQQ trennen sie sich maximal: $\Delta\text{PPL} = 43.7$ steht einem fehlerfreien Retrieval gegenüber. Beide Befunde sind richtig und messen Verschiedenes. Die Perplexität bewertet jede Token-Vorhersage über das gesamte Testkorpus und reagiert daher auf eine flächige Verschlechterung der Sprachmodellierung; der Retrieval-Test prüft eine einzelne, im Kontext stark hervorstechende Information, für die auch ein verrauschtes Attention-Muster noch genügt.
+
+Die Abweichung tritt in beide Richtungen auf. Bei Qwen3-8B mit INT2-HQQ hält das Retrieval, während die Perplexität kollabiert. Unter INT2-KIVI kehrt sich das um, und Mistral-7B wie Yi-1.5-9B verlieren Retrieval-Versuche bei $\Delta\text{PPL}$-Werten von $0.368$ beziehungsweise $0.875$, die für sich unauffällig wären (Tabelle~\ref{tab:needle}, Tabelle~\ref{tab:ppl_delta}). Keine der beiden Metriken ist der anderen also generell vorgeordnet.
+
+Für die Auswertung dieser Arbeit bleibt die Perplexität die primäre Metrik, weil sie fein genug auflöst, um Konfigurationen zu ordnen; die Retrieval-Rate kann das bei 20~Versuchen nicht. Wo beide auseinanderfallen, ist das jedoch kein Rauschen, sondern eine Aussage über den Einsatzzweck. Für Anwendungen, die im Wesentlichen Fakten aus langen Kontexten ziehen, ist Qwen3-8B bei INT2 nach diesen Daten brauchbar; für Anwendungen, die zusammenhängenden Text erzeugen, nicht. Abschnitt~\ref{sec:pareto_results} greift diese Unterscheidung bei den Deployment-Empfehlungen wieder auf.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Fallstudie Gemma-4-E4B: Wenn nicht der Cache der Engpass ist}
+\label{sec:gemma_fallstudie}
+
+Mit den Standardeinstellungen von HuggingFace Transformers ließ sich Gemma-4-E4B oberhalb von 8192 Tokens nicht sinnvoll vermessen. Bei 16k Tokens stellte die Abbruchprüfung der Profiling-Suite, die den Peak nach dem Prefill gegen den nutzbaren VRAM hält, einen Wert von 37.2~GB fest, rund 5.4~GB über den 31.8~GB, die von den nominellen 32~GB der Karte nutzbar sind, und brach die Messung ab. Bei 32k scheiterte bereits die Allokation mit einem CUDA-Speicherfehler. Auffällig war, dass die KV-Cache-Quantisierung daran fast nichts änderte: Bei 8k sank der Peak von 21.6~GB (FP16) über 21.3 und 21.0 auf 20.9~GB (INT2), während der Cache selbst von 448 auf 70~MB schrumpfte. Wenn aber eine Reduktion des Caches um 84\,\% den Peak um 3\,\% bewegt, kann der Cache nicht der Verursacher sein.
+
+Die Kernel-Verifikation (Abschnitt~\ref{sec:kernel_verification}) lieferte die Erklärung. Gemma-4-E4B kombiniert zwei Layer-Typen: 35 Sliding-Window-Layer und 7 globale Attention-Layer, deren Query- und Key-Tensoren mit 512 statt 256 Dimensionen je Head in den Attention-Aufruf gehen. Für die Signatur der globalen Layer ist keiner der schnellen SDPA-Kernel wählbar, und der Dispatcher fällt still auf den Math-Kernel zurück, der die $N \times N$-Score-Matrix vollständig materialisiert. Die Größenordnung lässt sich direkt an der Fehlermeldung ablesen. Bei 32k Tokens versuchte der Math-Kernel eine einzelne Allokation von 32.0~GiB. Genau diesen Wert ergibt die Score-Matrix eines globalen Layers, wenn sie in einfacher Genauigkeit materialisiert wird: $8~\text{Query-Heads} \cdot 32768^2 \cdot 4\,\text{Byte} = 32.0$~GiB. Bei 16k Tokens sind es entsprechend 8.0~GiB je Matrix, und der gemessene Mehrbedarf gegenüber dem Vergleichslauf beträgt dort 18.4~GB, also etwa zwei solcher Puffer nebst der halbgenauen Zwischenstufe. Das erklärt zugleich, warum der Cache an dieser Größenordnung nichts ändert: Er misst bei 16k gerade 896~MB.
+
+Dieser Vergleichslauf erzwingt denselben Aufruf über ein Umschalten des GQA-Flags auf den speichereffizienten Kernel.\footnote{Schalter \texttt{-{}-sdpa-force-repeat-kv} der Profiling-Suite: Die Key- und Value-Tensoren werden vor dem Aufruf explizit auf die Zahl der Query-Heads repliziert, sodass die Signatur ohne GQA-Flag auskommt und der Memory-Efficient-Kernel wählbar wird.} Er senkt den Gesamt-Peak bei 16k Tokens von 37.2 auf 18.8~GB. Eingespart wird der kurzlebige Zwischenspeicher der globalen Layer, den der Memory-Efficient-Kernel nicht anlegt. Allein die Score-Matrix eines solchen Aufrufs belegt bei 16k~Tokens 8.0~GiB. Eine vollständige Aufschlüsselung der eingesparten 18.4~GB wurde nicht vorgenommen. Erst das macht das Modell bis 32k messbar. Auch bei den kürzeren Stufen liegt der Standardlauf durchgängig höher (um 1.2~GB bei 4k und 4.9~GB bei 8k). Alle Gemma-Werte der Ergebnistabellen dieses Kapitels, auch die der Pareto-Analyse, stammen aus Läufen mit diesem Workaround; die im vorigen Absatz genannten 8k-Diagnosewerte dagegen aus dem Standardlauf, weil sie gerade dessen Verhalten zeigen. Die Rohdaten beider Varianten sind im Repositorium abgelegt. Für die Qualitätsmetriken ist der Kernel-Pfad ohne Belang (siehe unten), für Speicher- und Durchsatzwerte dagegen nicht: Gemma-4-E4B ist in Tabelle~\ref{tab:vram_savings} und Tabelle~\ref{tab:throughput} das einzige Modell, das auf dem Memory-Efficient-Kernel gemessen wurde, während die übrigen vier auf FlashAttention laufen. Seine Durchsatzwerte sind daher nur eingeschränkt mit ihnen vergleichbar.
+
+Auf die Qualität hat der Kernel-Pfad keinen praktisch relevanten Einfluss: Die Referenz-Perplexität unterscheidet sich zwischen beiden Varianten erst in der dritten Nachkommastelle (7.649 vs.\ 7.644), eine Folge unterschiedlicher Kernel-Numerik. Es handelt sich also um ein reines Speicher- und Laufzeitphänomen. Für die Kernfrage dieser Arbeit ergibt sich daraus eine Anwendbarkeitsbedingung: KV-Cache-Quantisierung reduziert den Speicherbedarf nur dort, wo der Cache ein relevanter Posten ist. Bei Gemma-4-E4B ist er das selbst im fairen Setting kaum: Der Cache stellt bei 32k Tokens 1.8~GB des 24.1-GB-Peaks, INT2 senkt den Peak um 11.5\%. Die Diskussion ordnet diesen Befund zusammen mit Gemmas niedriger Key-Kurtosis ein (Abschnitt~\ref{sec:limitations}).
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Pareto-Analyse}
+\label{sec:pareto_results}
+
+Die vorangegangenen Abschnitte betrachten Qualität, Speicher und Durchsatz getrennt. Für die Deployment-Entscheidung zählt jedoch ihr Zusammenspiel: Welche Konfiguration liefert bei gegebenem Speicherbudget die beste Qualität? Diese Frage beantwortet die Pareto-Analyse. Eine Konfiguration \emph{dominiert} eine andere, wenn sie in beiden Zielen (KV-Cache-Größe, $|\Delta\text{PPL}|$) mindestens gleich gut und in einem strikt besser ist. Die \emph{Pareto-Front} eines Modells ist die Menge der nicht-dominierten Konfigurationen: Für jeden Punkt der Front lässt sich keines der beiden Ziele verbessern, ohne das andere zu verschlechtern.
+
+Die Qualitätsachse trägt dabei die Perplexität, nicht die Retrieval-Rate. Der Grund ist die Auflösung: Die Perplexität ist stetig und überspannt im Testfeld mehr als sieben Größenordnungen, während die Retrieval-Rate über alle 20~Versuche einer Konfiguration nur in Schritten von fünf Prozentpunkten auflöst und je einzelner Kontextlänge, wo fünf Versuche vorliegen, sogar nur sechs Werte annehmen kann. Als Optimierungsachse ist sie damit zu grob.
+
+Das heißt nicht, dass die Perplexität das durchweg strengere Kriterium wäre. Bei den KIVI-Konfigurationen fällt das Retrieval merklich ab, während die Perplexität unauffällig bleibt: Mistral-7B verliert bei $\Delta\text{PPL} = 0.368$ drei von zwanzig Versuchen, Yi-1.5-9B bei $0.875$ acht. Beide Werte liegen unter der Brauchbarkeitsschwelle, die weiter unten angesetzt wird. Da jeder Versuch gegen denselben Versuch der FP16-Baseline gepaart ist, lässt sich das prüfen. Ein exakter Vorzeichentest über die diskordanten Paare, also über die Positionen, an denen Baseline und quantisierter Lauf auseinandergehen, ergibt für Yi-1.5-9B unter INT2-KIVI acht Verluste ohne einen einzigen Gewinn ($p = 0.008$) und für Qwen2-7B ab INT4 zwanzig von zwanzig ($p < 0.001$). Für Mistral-7B unter INT2-KIVI reichen drei diskordante Paare nicht aus ($p = 0.25$), ebenso wenig für Yi-1.5-9B unter INT2-HQQ ($p = 0.06$). Anders als beim Kurtosis-Prädiktor ist dieses Niveau belastbar, weil modellintern gepaart wird und die Modellauswahl nicht über die Retrieval-Ergebnisse erfolgte (Abschnitt~\ref{sec:statistics}). Die Front ist entsprechend zu lesen: Sie ordnet nach Sprachmodellierungsqualität, nicht nach Retrieval-Fähigkeit.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{../results/figures/thesis/pareto_front.pdf}
+\caption{Pareto-Analyse bei 32768 Tokens Kontextlänge, ein Panel je Modell mit gemeinsamen Achsen. Farbe kodiert die Quantisierungskonfiguration. Gefüllte Marker: pareto-optimale Konfigurationen, verbunden zur Front (grau gestrichelt); offene Marker: dominierte Konfigurationen. Horizontale Linien wie in Abbildung~\ref{fig:kurtosis_predictor}. INT2-HQQ und INT2-KIVI belegen dieselbe Cache-Größe und liegen deshalb in jedem Panel nahezu übereinander.}
+\label{fig:pareto_front}
+\end{figure}
+
+Abbildung~\ref{fig:pareto_front} zeigt drei zentrale Befunde. Erstens hängt der Wert der Quantisierung vom Budget ab: Auf der 32-GB-Testhardware ist FP16 bei allen fünf Modellen lauffähig und zugleich der qualitätsbeste Arbeitspunkt; INT8 liefert dieselbe Qualität ($|\Delta| < 0.005$) bei etwa halbem Cache und 1.5--4.2~GB niedrigerem Peak. Relevant wird dieser Headroom eine GPU-Klasse tiefer (siehe drittens).
+
+Zweitens ist die Form der Front \emph{modellabhängig} und folgt dem Kurtosis-Regime: Bei robusten Modellen (Gemma, Mistral, Yi) verläuft die Front flach bis INT2, das Knie liegt erst am linken Rand. Bei fragilen Modellen (Qwen3, Qwen2) knickt die Front früh ab; bei Qwen2-7B reduziert sich die \emph{praktisch nutzbare} Front (Nebenbedingung $|\Delta\text{PPL}| < 1$) auf FP16 und INT8, alle niedrigeren Bitbreiten verletzen die Nebenbedingung. Die formale Front enthält dagegen auch degenerierte Punkte wie Qwen2 INT2-KIVI, das mit derselben Cache-Größe wie INT2-HQQ (280\,MB) den kleinsten Wert des Testfelds erreicht (gleichauf mit Gemma-4-E4B), aber mit $|\Delta| = 2273$ unbenutzbar ist. Die Unterscheidung zwischen formaler und praktischer Front ist daher wesentlich.
+
+Drittens lassen sich aus der Front Arbeitspunkte je VRAM-Budget ableiten (Tabelle~\ref{tab:pareto_budget}). Als nutzbar gilt eine Konfiguration, wenn ihr gemessener VRAM-Peak zuzüglich rund 0.6~GB CUDA-Kontext (Abschnitt~\ref{subsec:peak_metric}) in das Budget passt und der Decode-Durchsatz mindestens 1~Tok/s erreicht.
+
+\begin{table}[htbp]
+\centering
+\caption{Empfohlener Arbeitspunkt (beste Qualität im Budget, Decode $\geq$ 1~Tok/s) je VRAM-Budget bei maximaler Kontextlänge. ``--'' = keine nutzbare Konfiguration.}
+\label{tab:pareto_budget}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Modell} & \textbf{16\,GB} & \textbf{24\,GB} & \textbf{32\,GB} \\
+\midrule
+Gemma-4-E4B & -- & INT8 & FP16 \\
+Mistral-7B & -- & INT8 & FP16 \\
+Yi-1.5-9B & -- & INT8 & FP16 \\
+Qwen2-7B & -- & FP16 & FP16 \\
+Qwen3-8B & -- & INT8 & FP16 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Die Tabelle beantwortet die vierte Teilfrage der Einleitung: Auf der 32-GB-Klasse ist FP16 durchgehend nutzbar, Quantisierung dort also optional. Auf einer 24-GB-GPU kehrt sich das Bild um: Vier der fünf Modelle passen mit FP16 nicht in das Budget und werden erst durch Quantisierung bei 32k Tokens betreibbar. INT8 genügt dafür bei allen vieren. Bei Gemma-4-E4B wäre INT4 messtechnisch gleichwertig ($|\Delta| = 0.001$ gegenüber $0.004$ bei INT8), doch liegen beide Werte so dicht beieinander, dass die Reihenfolge keine Auswahlentscheidung trägt. Die Tabelle führt daher durchgängig die konservativere Stufe. Die 16-GB-Klasse bleibt für alle Modelle unerreichbar, weil schon der niedrigste gemessene INT2-Peak bei 19.1~GB liegt (Tabelle~\ref{tab:vram_savings}). Dort müsste zusätzlich an den Gewichten angesetzt werden (vgl.\ Abschnitt~\ref{sec:limitations}).
+
+Die Tabelle wählt nach Perplexität und schöpft die Kompression damit nicht überall aus. Der deutlichste Fall ist Qwen3-8B: Nach $|\Delta\text{PPL}| = 43.7$ scheidet INT2 aus, im Retrieval-Test erreicht dieselbe Konfiguration jedoch 20/20 über alle Kontextlängen (Tabelle~\ref{tab:needle}) bei einem Cache von 720 statt 4608~MB. Für ein Deployment, dessen Aufgabe im Auffinden von Information in langen Kontexten besteht und nicht in der Texterzeugung, wäre INT2 dort also vertretbar. Die Empfehlung der Tabelle bleibt bewusst die konservative, weil sie ohne Kenntnis des Einsatzzwecks gilt; wer den Zweck kennt, kann bei fragilen Modellen eine Stufe weiter gehen und sollte das auf der Zielaufgabe validieren.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Zusammenfassung der Ergebnisse}
+\label{sec:results_summary}
+
+Tabelle~\ref{tab:hypothesis_validation} stellt die Verdikte zu allen zehn Teilhypothesen zusammen. Die Herleitungen stehen in den jeweiligen Abschnitten.
+
+\begin{table}[htbp]
+\centering
+\caption{Hypothesenvalidierung: Übersicht}%
+
+\label{tab:hypothesis_validation}
+\begin{tabular}{@{}ll>{\raggedright\arraybackslash}p{5.5cm}@{}}
+\toprule
+\textbf{Hypothese} & \textbf{Status} & \textbf{Kernergebnis} \\
+\midrule
+H1: INT8 verlustfrei & \textbf{bestätigt} & $|\Delta| < 0.005$ über alle 5 Modelle \\
+H2: INT4 architekturabhängig & \textbf{bestätigt} & 0.001--3052 je nach Modell \\
+H3a: Kurtosis schlägt Architektur & \textbf{bestätigt} & $\rho = 0.76$ gegenüber $|\rho| \leq 0.49$ (gepoolt) \\
+H3b: Verteilungsform als Ursache & \textbf{widerlegt} & Rotation senkt den Schaden um ein Viertel, Achsenwechsel um 98\% \\
+H4a: Cache $>$ ein Drittel & \textbf{widerlegt} & max.\ 16\% bei 32k; im Fenster nie erreichbar \\
+H4b: Grenze verschiebt sich & \textbf{bestätigt}$^\dagger$ & 4 von 5 Modellen erst ab INT8 auf 24\,GB \\
+H5a: Achsenwechsel senkt Schaden & \textbf{bestätigt} & 98\% (Qwen3), 94\% (Qwen2) \\
+H5b: genügt für Nutzbarkeit & \textbf{teilw.\ widerlegt} & nur Qwen3; Qwen2 bleibt bei PPL 2280 \\
+H6a: Phasen asymmetrisch & \textbf{bestätigt} & Zeit je Token bis $+$162\%, Prefill bis $+$40\% \\
+H6b: Prefill unbeeinflusst & \textbf{widerlegt} & $+$10--40\% bei 32k, mehr bei kurzem Kontext \\
+\bottomrule
+\multicolumn{3}{l}{\footnotesize $^\dagger$ An die verwendete Cache-Implementierung gebunden: Sie hält den Cache doppelt vor,} \\
+\multicolumn{3}{l}{\footnotesize \phantom{$^\dagger$} und ohne diesen Aufschlag lägen alle fünf Modelle unter 24\,GB. Bei Mistral-7B und} \\
+\multicolumn{3}{l}{\footnotesize \phantom{$^\dagger$} Gemma-4-E4B kürzt sie den Cache zudem nicht auf das Attention-Fenster} \\
+\multicolumn{3}{l}{\footnotesize \phantom{$^\dagger$} (Abschnitt~\ref{sec:limitations}).} \\
+\end{tabular}
+\end{table}
+
+Die experimentellen Ergebnisse etablieren die Key-Kurtosis als zentralen Prädiktor für die Quantisierungstoleranz von LLM-KV-Caches. Modelle mit $\bar{\kappa} < 15$ (Gemma, Mistral, Yi) tolerieren selbst 2-Bit-Quantisierung mit $<$5\% PPL-Anstieg, während Modelle mit $\bar{\kappa} > 15$ ihre Grenze früher erreichen: Qwen3-8B bei INT2 ($\Delta = 43.7$), Qwen2-7B bereits bei INT4 ($\Delta > 3000$). Die beiden letzten stehen dabei in umgekehrter Reihenfolge zu ihrer Kurtosis. Bei vier Bit geht das auf den Bias der Key-Projektion in Layer~0 von Qwen2-7B zurück, den die Kurtosis nicht erfasst (Abschnitt~\ref{sec:qwen2_ursache}). Die asymmetrische KIVI-Quantisierung kann bei spezifischen Modellen (Qwen3-8B) einen 54-fachen Verbesserungsfaktor erzielen, ist aber kein universelles Heilmittel. Die gezielten Eingriffe aus Abschnitt~\ref{sec:mechanismus_results} verorten den Schaden auf der Key-Seite und zeigen an Qwen3-8B, dass er an der Quantisierungsachse hängt und nicht an der Form der Key-Verteilung. Bei Qwen2-7B genügt bei zwei Bit weder der Achsenwechsel noch das Entfernen des Key-Bias. Die Diskussion und Interpretation dieser Ergebnisse erfolgt in Kapitel~\ref{chap:diskussion}.

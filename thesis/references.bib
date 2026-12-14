@@ -1,0 +1,354 @@
+% === KV-Cache Quantization (Mixed: Preprint + Conference) ===
+
+@misc{gemma4_2026,
+  title={Gemma 4 Technical Report},
+  author={{Gemma Team, Google DeepMind}},
+  year={2026},
+  eprint={2607.02770},
+  archivePrefix={arXiv},
+  primaryClass={cs.CL},
+  url={https://arxiv.org/abs/2607.02770}
+}
+
+@misc{gemma4_card_2026,
+  title={{Model Card und Konfiguration: google/gemma-4-E4B}},
+  author={{Gemma Team, Google DeepMind}},
+  year={2026},
+  howpublished={Hugging Face Model Hub},
+  url={https://huggingface.co/google/gemma-4-E4B},
+  note={Architekturparameter aus \texttt{config.json}: \texttt{sliding\_window}~=~512, \texttt{layer\_types}, \texttt{num\_kv\_shared\_layers}~=~18}
+}
+
+@article{qwen3_2025,
+  title={Qwen3 Technical Report},
+  author={{Qwen Team}},
+  journal={arXiv preprint arXiv:2505.09388},
+  year={2025},
+  url={https://arxiv.org/abs/2505.09388}
+}
+
+@inproceedings{squeezellm2024,
+  title={{SqueezeLLM}: Dense-and-Sparse Quantization},
+  author={Kim, Sehoon and Hooper, Coleman and Gholami, Amir and Dong, Zhen and Li, Xiuyu and Shen, Sheng and Mahoney, Michael W. and Keutzer, Kurt},
+  booktitle={Proceedings of the International Conference on Machine Learning (ICML)},
+  year={2024},
+  url={https://arxiv.org/abs/2306.07629}
+}
+
+@inproceedings{kivi2024,
+  title={{KIVI}: A Tuning-Free Asymmetric 2bit Quantization for {KV} Cache},
+  author={Liu, Zirui and Yuan, Jiayi and Jin, Hongye and Zhong, Shaochen and Xu, Zhaozhuo and Braverman, Vladimir and Chen, Beidi and Hu, Xia},
+  booktitle={Proceedings of the International Conference on Machine Learning (ICML)},
+  year={2024},
+  url={https://arxiv.org/abs/2402.02750}
+}
+
+@inproceedings{atom2024,
+  title={Atom: Low-bit Quantization for Efficient and Accurate {LLM} Serving},
+  author={Zhao, Yilong and Lin, Chien-Yu and Zhu, Kan and Ye, Zihao and Chen, Lequn and Zheng, Size and Ceze, Luis and Krishnamurthy, Arvind and Chen, Tianqi and Kasikci, Baris},
+  booktitle={Proceedings of Machine Learning and Systems (MLSys)},
+  volume={6},
+  year={2024},
+  url={https://arxiv.org/abs/2310.19102}
+}
+
+% === Weight Quantization (Peer-Reviewed) ===
+
+@inproceedings{awq2024,
+  title={{AWQ}: Activation-aware Weight Quantization for {LLM} Compression and Acceleration},
+  author={Lin, Ji and Tang, Jiaming and Tang, Haotian and Yang, Shang and Dang, Xingyu and Han, Song},
+  booktitle={Proceedings of Machine Learning and Systems (MLSys)},
+  volume={6},
+  pages={87--100},
+  year={2024},
+  url={https://arxiv.org/abs/2306.00978},
+  note={MLSys 2024 Best Paper Award}
+}
+
+@inproceedings{gptq2023,
+  title={{GPTQ}: Accurate Post-Training Quantization for Generative Pre-trained Transformers},
+  author={Frantar, Elias and Ashkboos, Saleh and Hoefler, Torsten and Alistarh, Dan},
+  booktitle={Proceedings of the International Conference on Learning Representations (ICLR)},
+  year={2023},
+  url={https://arxiv.org/abs/2210.17323}
+}
+
+@article{spqr2023,
+  title={{SpQR}: A Sparse-Quantized Representation for Near-Lossless {LLM} Weight Compression},
+  author={Dettmers, Tim and Svirschevski, Ruslan and Egiazarian, Vage and Kuznedelev, Denis and Frantar, Elias and Ashkboos, Saleh and Borzunov, Alexander and Hoefler, Torsten and Alistarh, Dan},
+  journal={arXiv preprint arXiv:2306.03078v1},
+  year={2023},
+  url={https://arxiv.org/abs/2306.03078}
+}
+
+@misc{mistral7b2023,
+  title={Mistral 7B},
+  author={Jiang, Albert Q. and Sablayrolles, Alexandre and Mensch, Arthur and Bamford, Chris and Chaplot, Devendra Singh and Casas, Diego de las and Bressand, Florian and Lengyel, Gianna and Lample, Guillaume and Saulnier, Lucile and others},
+  year={2023},
+  eprint={2310.06825},
+  archivePrefix={arXiv},
+  primaryClass={cs.CL},
+  url={https://arxiv.org/abs/2310.06825}
+}
+
+@misc{llama32024,
+  title={Llama 3.2: Revolutionizing Edge {AI} and Vision with Open, Customizable Models},
+  author={Meta AI},
+  year={2024},
+  howpublished={\url{https://ai.meta.com/blog/llama-3-2-connect-2024-vision-edge-mobile-devices/}}
+}
+
+% === Benchmarks & Evaluation ===
+
+@article{longbench2023,
+  title={{LongBench}: A Bilingual, Multitask Benchmark for Long Context Understanding},
+  author={Bai, Yushi and Lv, Xin and Zhang, Jiajie and Lyu, Hongchang and Tang, Jiankai and Huang, Zhidian and Du, Zhengxiao and Liu, Xiao and Zeng, Aohan and Hou, Lei and Yue, Yuxiao and Li, Yunxuan and Tang, Jie and Dong, Yuxiao},
+  journal={arXiv preprint arXiv:2308.14508v2},
+  year={2023},
+  url={https://arxiv.org/abs/2308.14508},
+  note={Accepted at ACL 2024 (Findings)}
+}
+
+% === Architecture & Efficiency ===
+
+@inproceedings{grouped_query_attention2023,
+  title={{GQA}: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints},
+  author={Ainslie, Joshua and Lee-Thorp, James and de Jong, Michiel and Zemlyanskiy, Yury and Lebron, Federico and Sanghai, Sumit},
+  booktitle={Proceedings of the Conference on Empirical Methods in Natural Language Processing (EMNLP)},
+  year={2023},
+  url={https://aclanthology.org/2023.emnlp-main.298/}
+}
+
+@inproceedings{pytorch2023,
+  title={{PyTorch}: An Imperative Style, High-Performance Deep Learning Library},
+  author={Paszke, Adam and Gross, Sam and Massa, Francisco and Lerer, Adam and Bradbury, James and Chanan, Gregory and Killeen, Trevor and Lin, Zeming and Gimelshein, Natalia and Antiga, Luca and others},
+  booktitle={Advances in Neural Information Processing Systems (NeurIPS)},
+  volume={32},
+  year={2019},
+  url={https://arxiv.org/abs/1912.01703}
+}
+
+@inproceedings{huggingface_transformers,
+  title={Transformers: State-of-the-Art Natural Language Processing},
+  author={Wolf, Thomas and Debut, Lysandre and Sanh, Victor and Chaumond, Julien and Delangue, Clement and Moi, Anthony and Cistac, Pierric and Rault, Tim and Louf, Remi and Funtowicz, Morgan and others},
+  booktitle={Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing: System Demonstrations},
+  pages={38--45},
+  year={2020},
+  url={https://arxiv.org/abs/1910.03771}
+}
+
+% === Benchmarks & Datasets ===
+
+@article{wikitext2017,
+  title={Pointer Sentinel Mixture Models},
+  author={Merity, Stephen and Xiong, Caiming and Bradbury, James and Socher, Richard},
+  journal={arXiv preprint arXiv:1609.07843},
+  year={2017},
+  url={https://arxiv.org/abs/1609.07843},
+  note={Introduces the WikiText-2 and WikiText-103 benchmarks}
+}
+
+% === Models ===
+
+@article{qwen2_2024,
+  title={Qwen2 Technical Report},
+  author={Yang, An and Yang, Baosong and Hui, Binyuan and Zheng, Bo and Yu, Bowen and Zhou, Chang and Li, Chengpeng and Li, Chengyuan and Liu, Dayiheng and others},
+  journal={arXiv preprint arXiv:2407.10671},
+  year={2024},
+  url={https://arxiv.org/abs/2407.10671}
+}
+
+@article{yi2024,
+  title={Yi: Open Foundation Models by 01.{AI}},
+  author={Young, Alex and Chen, Bei and Li, Chao and Huang, Chengen and Zhang, Ge and Zhang, Guanwei and Wang, Guoyin and Li, Heng and others},
+  journal={arXiv preprint arXiv:2403.04652},
+  year={2024},
+  url={https://arxiv.org/abs/2403.04652}
+}
+
+@misc{yi15_card_2024,
+  title={Model Card: {01-ai/Yi-1.5-9B}},
+  author={{01.AI}},
+  year={2024},
+  howpublished={Hugging Face Model Hub},
+  url={https://huggingface.co/01-ai/Yi-1.5-9B},
+  note={Varianten Yi-1.5-9B und Yi-1.5-9B-32K, Weitertraining auf 500B Tokens, abgerufen am 30.09.2026}
+}
+
+@article{glm4_2024,
+  title={{ChatGLM}: A Family of Large Language Models from {GLM-130B} to {GLM-4} All Tools},
+  author={{Team GLM} and Zeng, Aohan and Xu, Bin and Wang, Bowen and Zhang, Chenhui and Yin, Da and Zhang, Diego and others},
+  journal={arXiv preprint arXiv:2406.12793},
+  year={2024},
+  note={Konfigurationsdetails (32 Query-Heads, 2 KV-Heads) laut Modellkarte \url{https://huggingface.co/THUDM/glm-4-9b}},
+  url={https://arxiv.org/abs/2406.12793}
+}
+
+% === Eigene Vorarbeiten ===
+
+@misc{behr2026kvquant,
+  title={{Long-Context-Effizienz durch KV-Cache-Quantisierung bei Large Language Models}},
+  author={Behr, Lennart},
+  year={2026},
+  month={Februar},
+  howpublished={Unveröffentlichte Studienarbeit, Berliner Hochschule für Technik, Fachbereich VI},
+  note={Vorarbeit zur vorliegenden Arbeit; vier Modelle, Kontextlängen bis 4096 Tokens}
+}
+
+@misc{behr2026backends,
+  title={{Attention-Backends für effiziente LLM-Inferenz auf NVIDIA Blackwell: Ein Vergleich von SDPA und SageAttention}},
+  author={Behr, Lennart},
+  year={2026},
+  month={Juli},
+  howpublished={Unveröffentlichte Studienarbeit, Berliner Hochschule für Technik, Fachbereich VI}
+}
+
+% === Quantization Tools ===
+
+@misc{hqq2023,
+  title={Half-Quadratic Quantization of Large Machine Learning Models},
+  author={Badri, Hicham and Shaji, Appu},
+  year={2023},
+  month={November},
+  howpublished={\url{https://dropbox.github.io/hqq_blog/}},
+  note={GitHub: \url{https://github.com/mobiusml/hqq}}
+}
+
+% === Additional KV-Cache References ===
+
+@article{hooper2024kvquant,
+  title={{KVQuant}: Towards 10 Million Context Length {LLM} Inference with {KV} Cache Quantization},
+  author={Hooper, Coleman and Kim, Sehoon and Mohammadzadeh, Hiva and Mahoney, Michael W. and Shao, Yakun Sophia and Keutzer, Kurt and Gholami, Amir},
+  journal={arXiv preprint arXiv:2401.18079},
+  year={2024},
+  url={https://arxiv.org/abs/2401.18079}
+}
+
+@article{sun2024massive,
+  title={Massive Activations in Large Language Models},
+  author={Sun, Mingjie and Chen, Xinlei and Kolter, J. Zico and Liu, Zhuang},
+  journal={arXiv preprint arXiv:2402.17762},
+  year={2024},
+  url={https://arxiv.org/abs/2402.17762}
+}
+
+@inproceedings{xiao2024streamingllm,
+  title={Efficient Streaming Language Models with Attention Sinks},
+  author={Xiao, Guangxuan and Tian, Yuandong and Chen, Beidi and Han, Song and Lewis, Mike},
+  booktitle={Proceedings of the International Conference on Learning Representations (ICLR)},
+  year={2024},
+  url={https://arxiv.org/abs/2309.17453}
+}
+
+@inproceedings{ruler2024,
+  title={{RULER}: What's the Real Context Size of Your Long-Context Language Models?},
+  author={Hsieh, Cheng-Ping and Sun, Simeng and Kriman, Samuel and Acharya, Shantanu and Rekesh, Dima and Jia, Fei and Zhang, Yang and Ginsburg, Boris},
+  booktitle={First Conference on Language Modeling (COLM)},
+  year={2024},
+  note={arXiv:2404.06654}
+}
+
+@misc{needleinhaystack2024,
+  title={Needle in a Haystack -- Pressure Testing {LLMs}},
+  author={Kamradt, Greg},
+  year={2024},
+  howpublished={\url{https://github.com/gkamradt/LLMTest_NeedleInAHaystack}},
+  note={GitHub repository}
+}
+
+@inproceedings{vaswani2017attention,
+  title={Attention Is All You Need},
+  author={Vaswani, Ashish and Shazeer, Noam and Parmar, Niki and Uszkoreit, Jakob and Jones, Llion and Gomez, Aidan N. and Kaiser, {\L}ukasz and Polosukhin, Illia},
+  booktitle={Advances in Neural Information Processing Systems (NeurIPS)},
+  volume={30},
+  year={2017},
+  url={https://arxiv.org/abs/1706.03762}
+}
+
+% === Statistische Verfahren ===
+
+@article{spearman1904,
+  title={The Proof and Measurement of Association between Two Things},
+  author={Spearman, Charles},
+  journal={The American Journal of Psychology},
+  volume={15},
+  number={1},
+  pages={72--101},
+  year={1904},
+  doi={10.2307/1412159}
+}
+
+@article{mannwhitney1947,
+  title={On a Test of Whether one of Two Random Variables is Stochastically Larger than the Other},
+  author={Mann, Henry B. and Whitney, Donald R.},
+  journal={The Annals of Mathematical Statistics},
+  volume={18},
+  number={1},
+  pages={50--60},
+  year={1947},
+  doi={10.1214/aoms/1177730491}
+}
+
+@article{scipy2020,
+  title={{SciPy} 1.0: Fundamental Algorithms for Scientific Computing in {Python}},
+  author={Virtanen, Pauli and Gommers, Ralf and Oliphant, Travis E. and others},
+  journal={Nature Methods},
+  volume={17},
+  pages={261--272},
+  year={2020},
+  doi={10.1038/s41592-019-0686-2}
+}
+
+@article{pearson1905,
+  title={{Das Fehlergesetz und seine Verallgemeinerungen durch Fechner und Pearson. A rejoinder}},
+  author={Pearson, Karl},
+  journal={Biometrika},
+  volume={4},
+  number={1--2},
+  pages={169--212},
+  year={1905},
+  doi={10.1093/biomet/4.1-2.169},
+  note={Einführung des Begriffs \emph{Kurtosis}}
+}
+
+@article{westfall2014,
+  title={Kurtosis as Peakedness, 1905--2014. {R.I.P.}},
+  author={Westfall, Peter H.},
+  journal={The American Statistician},
+  volume={68},
+  number={3},
+  pages={191--195},
+  year={2014},
+  doi={10.1080/00031305.2014.917055}
+}
+
+@article{rope2024,
+  title={{RoFormer}: Enhanced Transformer with Rotary Position Embedding},
+  author={Su, Jianlin and Ahmed, Murtadha and Lu, Yu and Pan, Shengfeng and Bo, Wen and Liu, Yunfeng},
+  journal={Neurocomputing},
+  volume={568},
+  pages={127063},
+  year={2024},
+  doi={10.1016/j.neucom.2023.127063},
+  note={Preprint: arXiv:2104.09864 (2021)}
+}
+
+@inproceedings{quarot2024,
+  title={{QuaRot}: Outlier-Free 4-Bit Inference in Rotated {LLMs}},
+  author={Ashkboos, Saleh and Mohtashami, Amirkeivan and Croci, Maximilian L. and Li, Bo and Cameron, Pashmina and Jaggi, Martin and Alistarh, Dan and Hoefler, Torsten and Hensman, James},
+  booktitle={Advances in Neural Information Processing Systems (NeurIPS)},
+  year={2024},
+  eprint={2404.00456},
+  archivePrefix={arXiv},
+  primaryClass={cs.LG}
+}
+
+@inproceedings{flashattention2022,
+  title={{FlashAttention}: Fast and Memory-Efficient Exact Attention with {IO}-Awareness},
+  author={Dao, Tri and Fu, Daniel Y. and Ermon, Stefano and Rudra, Atri and R{\'e}, Christopher},
+  booktitle={Advances in Neural Information Processing Systems (NeurIPS)},
+  year={2022},
+  eprint={2205.14135},
+  archivePrefix={arXiv},
+  primaryClass={cs.LG}
+}
