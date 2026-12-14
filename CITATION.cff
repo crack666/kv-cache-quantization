@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use this code or data, please cite the thesis."
+type: software
+title: "KV-Cache Quantization for Long-Context LLMs"
+abstract: "Profiling suite and raw data of the master thesis on INT8/INT4/INT2 KV-cache quantization across five LLMs: memory, latency, perplexity, needle-in-a-haystack."
+authors:
+  - family-names: Behr
+    given-names: Lennart
+repository-code: "https://github.com/crack666/kv-cache-quantization"
+license: MIT
+keywords: [kv-cache, quantization, long-context, llm, perplexity]
+preferred-citation:
+  type: thesis
+  authors:
+    - family-names: Behr
+      given-names: Lennart
+  title: "Long-Context-Effizienz durch KV-Cache-Quantisierung bei Large Language Models"
+  thesis-type: "Master's thesis"
+  institution:
+    name: "Berliner Hochschule für Technik"
+  year: 2026
