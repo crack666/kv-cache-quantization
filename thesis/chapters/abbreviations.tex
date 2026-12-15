@@ -1,0 +1,68 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% Abkürzungsverzeichnis
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter*{Abkürzungsverzeichnis}
+\addcontentsline{toc}{chapter}{Abkürzungsverzeichnis}
+%% \chapter* setzt den Kolumnentitel nicht; ohne \markboth stünde auf den
+%% Folgeseiten noch "Tabellenverzeichnis" im Seitenkopf.
+\markboth{\MakeUppercase{Abkürzungsverzeichnis}}{\MakeUppercase{Abkürzungsverzeichnis}}
+
+\begin{description}[leftmargin=3cm, labelwidth=2.5cm, labelsep=0.5cm]
+
+    \item[FP16] \textbf{Floating Point 16-bit} -- Gleitkommadarstellung mit 16 Bit (2 Bytes). Standard-Datentyp für LLM-Inferenz, bietet hohe Präzision bei moderatem Speicherbedarf.
+    
+    \item[FP32] \textbf{Floating Point 32-bit} -- Gleitkommadarstellung mit 32 Bit (4 Bytes). Höhere Präzision als FP16, benötigt doppelten Speicher. Häufig beim Training verwendet.
+    
+    \item[INT8] \textbf{8-bit Integer} -- Ganzzahl-Darstellung mit 8 Bit (1 Byte), Wertebereich $-128$ bis $127$. Ermöglicht 50\% Speicher-Reduktion gegenüber FP16 durch Quantisierung.
+    
+    \item[INT4] \textbf{4-bit Integer} -- Ganzzahl-Darstellung mit 4 Bit (0.5 Bytes), Wertebereich $-8$ bis $7$. Starke Quantisierung mit 75\% Speicher-Reduktion.
+    
+    \item[INT2] \textbf{2-bit Integer} -- Ganzzahl-Darstellung mit 2 Bit (0.25 Bytes), Wertebereich $-2$ bis $1$. Sehr starke Quantisierung mit 87.5\% Speicher-Reduktion, erfordert sorgfältiges Design.
+    
+    \item[VRAM] \textbf{Video Random Access Memory} -- Grafikspeicher der GPU. Bei LLM-Inferenz limitiert VRAM die maximale Modellgröße und Kontextlänge.
+    
+    \item[CUDA] \textbf{Compute Unified Device Architecture} -- Nvidia-Programmierplattform für parallele Berechnungen auf GPUs. CUDA Context bezeichnet die GPU-Treiber-Infrastruktur.
+    
+    \item[LLM] \textbf{Large Language Model} -- Große Sprachmodelle mit Milliarden Parametern (z.B. GPT-4, Llama, Mistral). Basieren typischerweise auf Transformer-Architektur.
+    
+    \item[KV-Cache] \textbf{Key-Value Cache} -- Zwischenspeicher für bereits berechnete Attention-Keys und -Values. Beschleunigt Textgenerierung durch Vermeidung redundanter Berechnungen.
+    
+    \item[PPL] \textbf{Perplexität} -- Metrik zur Bewertung von Sprachmodellen. Misst die durchschnittliche Konfidenz bei der Token-Vorhersage auf einem Testdatensatz. Formal: $\mathrm{PPL} = \exp\left(-\frac{1}{N}\sum_{i=1}^{N}\log p(x_i|x_{<i})\right)$. \textbf{Niedrigere Werte} bedeuten bessere Vorhersagequalität.
+    
+    \item[GQA] \textbf{Grouped-Query Attention} -- Architektur-Optimierung bei Transformer-Modellen. Mehrere Query-Heads teilen sich gemeinsame Key/Value-Heads, wodurch der KV-Cache um Faktor 4--8 reduziert wird, ohne die Modellqualität nennenswert zu beeinträchtigen.
+    
+    \item[HQQ] \textbf{Half-Quadratic Quantization} -- Kalibrierungsfreies Quantisierungsbackend für PyTorch. Optimiert den Zero-Point über eine sparsity-fördernde $\ell_p$-Norm mit $p < 1$, die per Half-Quadratic-Splitting gelöst wird. Unterstützt INT8, INT4, INT2 mit per-group Skalierung.
+
+    \item[SDPA] \textbf{Scaled Dot-Product Attention} -- PyTorch-Schnittstelle \texttt{scaled\_\allowbreak dot\_\allowbreak product\_\allowbreak attention}. Sie legt nur die Schnittstelle fest, nicht den ausführenden Kernel: Ein Dispatcher wählt zur Laufzeit zwischen FlashAttention, cuDNN, einer speichereffizienten Variante und einem Math-Fallback (Abschnitt~\ref{sec:kernel_verification}).
+
+    \item[MMLU] \textbf{Massive Multitask Language Understanding} -- Benchmark aus Multiple-Choice-Fragen über 57 Wissensgebiete. Misst Faktenwissen statt Sprachmodellierungsqualität. In dieser Arbeit nicht erhoben; als ergänzende Metrik in den Limitationen diskutiert.
+    
+    \item[MHA] \textbf{Multi-Head Attention} -- Klassische Attention-Mechanik mit dediziertem Key/Value-Head pro Query-Head. Wurde durch GQA bei modernen LLMs weitgehend ersetzt.
+
+    \item[RoPE] \textbf{Rotary Position Embedding}~\cite{rope2024} -- Verfahren zur Positionskodierung. Query- und Key-Vektoren werden vor der Attention-Berechnung paarweise um einen positionsabhängigen Winkel rotiert, sodass das Skalarprodukt zweier Vektoren nur noch von ihrem Abstand abhängt. Die Rotation mischt dabei Kanalpaare, weshalb die Verteilung der Key-Werte vor und nach ihrer Anwendung unterschiedlich aussieht (Abschnitt~\ref{sec:limitations}).
+    
+    \item[PTQ] \textbf{Post-Training Quantization} -- Quantisierung eines bereits trainierten Modells ohne erneutes Training. Im Gegensatz zu \textit{Quantization-Aware Training} (QAT), bei dem das Modell während des Trainings quantisiert wird.
+    
+    \item[GPTQ] \textbf{Generative Pre-trained Transformer Quantization} -- auf der Hesse-Matrix basierende Weight-Quantisierungsmethode von Frantar et al. (ICLR 2023). Quantisiert Modellgewichte auf 3--4 Bit mit <1\% Perplexitäts-Degradierung.
+    
+    \item[AWQ] \textbf{Activation-Aware Weight Quantization} -- Activation-basierte Weight-Quantisierung von Lin et al. (MLSys 2024 Best Paper). Identifiziert wichtige Output-Kanäle der Gewichtsmatrizen durch Aktivierungsanalyse und minimiert deren Quantisierungsfehler durch adaptive Skalierung.
+    
+    \item[KIVI] KV-Cache-Quantisierungsmethode von Liu et al. (ICML 2024). Der Name ist kein Akronym. Nutzt asymmetrische 2-Bit-Quantisierung: Keys per-channel, Values per-token.
+
+    \item[{\smash{\parbox[t]{2.5cm}{\raggedright symmetrisch /\\ asymmetrisch}}}] Bezeichnet in dieser Arbeit durchgängig die \emph{Achsenwahl}: symmetrisch, wenn Keys und Values entlang derselben Achse quantisiert werden, asymmetrisch, wenn sie sich unterscheiden. Der Sprachgebrauch folgt dem Titel der KIVI-Veröffentlichung und meint \emph{nicht} den Verzicht auf einen Zero-Point. Dieser wird in allen Konfigurationen mitgeführt.
+    
+    \item[Atom] Low-Bit-Quantisierungsmethode für LLM-Serving von Zhao et al. (MLSys 2024). Der Name ist kein Akronym. Mixed-Precision-Ansatz: Outlier-Kanäle werden in INT8 gehalten, reguläre Werte auf INT4 quantisiert. Zusätzlich wird der KV-Cache niedrigbittig quantisiert.
+
+\end{description}
+
+\bigskip
+
+\noindent\textbf{Notation:} Zahlenangaben verwenden in dieser Arbeit durchgängig den Dezimalpunkt. ISO~80000-1 lässt Punkt und Komma gleichermaßen als Dezimalzeichen zu. Die Wahl hält den Fließtext konsistent mit den automatisch erzeugten Tabellen und Abbildungen, deren Werte unverändert aus der Messpipeline stammen. Ziffern werden nicht gruppiert; wo es der Lesbarkeit dient, steht ein schmales Leerzeichen (z.\,B. $131\,072$).
+
+\smallskip
+
+\noindent Speicherangaben in MB und GB folgen der Binärkonvention (1\,MB $=$ $2^{20}$~Bytes, 1\,GB $=$ $2^{30}$~Bytes), wie sie GPU-Werkzeuge (\texttt{nvidia-smi}) und PyTorch verwenden. Die Kapazitätsangabe der Testhardware (32\,GB) ist ebenso zu lesen. In Herleitungen steht die IEC-Schreibweise (KiB, MiB, GiB) explizit. Sie bezeichnet dieselben Größen, macht die Zweierpotenzen im Rechenweg aber sichtbar, wo aus einer Angabe je Token eine Gesamtgröße wird.
+
+\clearpage
+

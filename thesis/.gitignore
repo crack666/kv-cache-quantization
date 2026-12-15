@@ -1,0 +1,13 @@
+arxiv/
+arxiv-source.tar.gz
+*.aux
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.blg
+*.bbl
+*.cb
+*.cb2
+main.pdf

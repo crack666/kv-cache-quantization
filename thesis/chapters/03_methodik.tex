@@ -1,0 +1,584 @@
+\chapter{Methodik}
+\label{chap:methodik}
+
+Dieses Kapitel beschreibt die experimentelle Methodik der Arbeit. Abschnitt~\ref{sec:model_selection} begründet die Modellauswahl, Abschnitt~\ref{sec:setup} dokumentiert Hardware und Software. Die Abschnitte~\ref{sec:vram_measurement} und~\ref{sec:kv_measurement} etablieren die Messmethodik für VRAM und KV-Cache-Größen. Abschnitt~\ref{sec:kv_distribution} beschreibt die Hook-basierte Extraktion der KV-Tensoren und die daraus gewonnenen Verteilungskennzahlen. Abschnitt~\ref{sec:kv_quant} stellt die eingesetzten Quantisierungsmethoden vor (HQQ, KIVI), Abschnitt~\ref{sec:ppl_protocol} das PPL-Evaluationsprotokoll, Abschnitt~\ref{sec:needle_protocol} den Retrieval-Test, Abschnitt~\ref{sec:statistics} die statistische Auswertung und Abschnitt~\ref{sec:throughput_measurement} die Durchsatz-Messung. Abschnitt~\ref{sec:kernel_verification} zeigt, wie der tatsächlich ausgeführte Attention-Kernel verifiziert wird, und Abschnitt~\ref{sec:protocol} fasst das Reproduzierbarkeits-Protokoll zusammen.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Modellauswahl und Begründung}
+\label{sec:model_selection}
+
+Das Testfeld ist nicht nach der Key-Kurtosis zusammengestellt worden, sondern nach dem GQA-Verhältnis. Den Ausgangspunkt der Vorarbeit~\cite{behr2026kvquant} bildete die Annahme, ein höheres Verhältnis (also mehr Query-Heads je Key/Value-Head) gehe mit geringerer Quantisierungstoleranz einher. Mistral-7B, Qwen2-7B und Qwen3-8B wurden bei vergleichbarer Modellgröße (7--9B Parameter) danach ausgewählt. An diesen drei Modellen schien die Vermutung zunächst zu tragen: Die beiden Modelle mit 4:1 überstanden INT4 im tolerierbaren Bereich, das Modell mit 7:1 brach dort zusammen. Yi-1.5-9B kam als gezielter Prüffall hinzu, weil es mit 8:1 das höchste Verhältnis des Felds aufweist und die Annahme dort am deutlichsten zutreffen müsste. Es widerlegte sie: Yi-1.5-9B toleriert INT4 nahezu verlustfrei, während Qwen2-7B mit dem nur wenig kleineren Verhältnis 7:1 bereits dort versagt. Gemma-4-E4B trat zuletzt und aus einem anderen Grund hinzu, nach Abschluss der Vorarbeit: Das Modell erschien während der Messreihen zu dieser Arbeit und weicht architektonisch von den übrigen vier deutlich ab, eignet sich also als Grenzfall für den Geltungsbereich der Ergebnisse.
+
+Die Key-Kurtosis spielte für diese Zusammenstellung keine Rolle. Sie wurde erst erhoben, als alle fünf Modelle feststanden, und als Prädiktor erst geprüft, nachdem das GQA-Verhältnis ausgeschieden war. Für den Status der statistischen Auswertung ist diese Reihenfolge wesentlich. Abschnitt~\ref{sec:statistics} ordnet sie ein. Tabelle~\ref{tab:model_selection} zeigt die fünf Modelle mit ihren Key-Kurtosis-Werten ($\bar{\kappa}$), an denen H3a anschließend geprüft wird.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lrrrrrl@{}}
+\toprule
+\textbf{Modell} & \textbf{Parameter} & \textbf{GQA} & \textbf{Layer} & \textbf{KV-Heads} & $\bar{\kappa}$ \textbf{(Key)} & \textbf{Erwartung} \\
+\midrule
+Gemma-4-E4B~\cite{gemma4_2026}     & 8B (4.5B eff.) & 4:1 & 42$^\ast$ & 2 & 0.92  & Grenzfall \\
+Mistral-7B-v0.1~\cite{mistral7b2023} & 7.2B         & 4:1 & 32        & 8 & 7.12  & robust \\
+Yi-1.5-9B~\cite{yi2024}            & 8.8B           & 8:1 & 48        & 4 & 8.77  & robust \\
+Qwen2-7B~\cite{qwen2_2024}         & 7.6B           & 7:1 & 28        & 4 & 19.57 & fragil \\
+Qwen3-8B~\cite{qwen3_2025}         & 8.2B           & 4:1 & 36        & 8 & 23.01 & fragil \\
+\bottomrule
+\multicolumn{7}{l}{\footnotesize $^\ast$ 24 der 42 Layer berechnen eigenständige KV-Tensoren; 18 Layer teilen KV-States (KV-Sharing).}
+\end{tabular}
+\caption{Das Testfeld, hier aufsteigend nach Key-Kurtosis dargestellt, von mesokurtisch ($\bar{\kappa} < 3$) bis stark leptokurtisch ($\bar{\kappa} > 15$). Die Reihenfolge ist eine Darstellungsentscheidung und keine Auswahlordnung. Die Spalte \emph{Erwartung} gibt die Vermutung wieder, mit der diese Arbeit startete: für die vier aus der Vorarbeit übernommenen Modelle deren dortiges Ergebnis, für Gemma-4-E4B die aus der abweichenden Architektur abgeleitete Vermutung.}
+\label{tab:model_selection}
+\end{table}
+
+Die vollständigen Architekturparameter und Verteilungskennwerte aller fünf Modelle stehen in Tabelle~\ref{tab:model_metrics} in Anhang~\ref{app:measurements}.
+
+\textbf{Kurtosis-Spannweite des Felds:} Das so entstandene Testfeld deckt einen Kurtosis-Bereich von 0.92 bis 23.01 ab: Gemma-4-E4B mit quasi-normaler Verteilung (keine heavy-tail Layer), Mistral-7B und Yi-1.5-9B mit moderater Kurtosis, Qwen2-7B und Qwen3-8B mit stark ausgeprägten Extremwertbereichen. Diese Spreizung ist ein Befund der Erhebung und kein Auswahlkriterium. Sie ist der Grund, warum sich H3a an diesem Feld überhaupt prüfen lässt.
+
+\textbf{Hinweis zu Yi-1.5-9B:} Das Modell besitzt mit \texttt{max\_\allowbreak position\_\allowbreak embeddings}~$= 4096$ das kleinste Kontextfenster des Testfelds und wird in den Skalierungsmessungen bis 32768~Tokens betrieben, also weit außerhalb seines trainierten Positionsbereichs. Beide Bezeichnungen beziehen sich auf dieselbe Angabe der Modellkonfiguration und betonen Verschiedenes: das Kontextfenster, wie weit ein Modell laut Konfiguration reichen soll, der Positionsbereich, für welche Token-Positionen seine Positionskodierung eingerichtet ist. Dass diese Angabe zugleich die im Training gesehene Länge bezeichnet, stützen zwei Quellen: Der Yi-Bericht nennt 4096~Tokens als Trainingslänge der Basismodelle~\cite{yi2024}, und die Model Card führt längere Kontexte als eigene Variante, Yi-1.5-9B-32K~\cite{yi15_card_2024}. Offen bleibt nur, mit welcher Sequenzlänge das Weitertraining von Yi-1.5 auf 500B~Tokens lief, denn das gibt keine der beiden Quellen an. Für die Kennzahlen, die diese Arbeit trägt, ist das ohne Belang: Perplexität und Key-Kurtosis werden beide auf 4096~Tokens erhoben und liegen damit innerhalb des Fensters, und Cache-Größe, VRAM-Peak sowie Durchsatz hängen von der Gültigkeit der Positionskodierung nicht ab. Betroffen ist allein der Retrieval-Test oberhalb von 4096~Tokens. Abschnitt~\ref{sec:needle_results} weist dort aus, welche Aussagen belastbar bleiben. Bei den übrigen vier Modellen reicht die Konfiguration über die dokumentierte Trainingslänge hinaus, oder diese ist nicht angegeben. Für die Messungen bis 32768~Tokens bleibt das folgenlos: Qwen2-7B und Qwen3-8B sind bis genau dieser Länge trainiert~\cite{qwen2_2024,qwen3_2025}. Für Mistral-7B gibt die Veröffentlichung 8192~Tokens Kontextlänge an~\cite{mistral7b2023}, sein Attention-Fenster begrenzt jeden Positionsabstand aber auf 4096. Für Gemma-4-E4B nennt der Bericht keine Trainingslänge, das Modell erreicht bei 32k~Tokens im RULER-Benchmark aber 95.2\,\% Genauigkeit~\cite{gemma4_2026}.
+
+Aus anderem Grund gilt dieselbe Einschränkung für Mistral-7B: Dessen Attention-Maske beschränkt jedes Token auf die letzten 4096~Tokens (Abschnitt~\ref{sec:kv_measurement}). Auch dort ist allein der Retrieval-Test oberhalb dieser Grenze betroffen, während Perplexität, Kurtosis, Speicher und Durchsatz unberührt bleiben.
+
+Gemma-4-E4B~\cite{gemma4_2026} dient als Architektur-Grenzfall: Das Dense-Modell kombiniert hybride Sliding-Window/Global-Attention im Verhältnis 5:1 (Fenster: 512~Tokens; sieben der 42 Layer arbeiten global, darunter das letzte~\cite{gemma4_card_2026}) mit KV-Sharing (18 von 42 Layern teilen KV-States) und minimiert den KV-Cache damit bereits strukturell. Post-hoc-Quantisierung greift bei diesem Modell kaum, was den Geltungsbereich der Empfehlungen auf Standard-Dense-Transformer ohne solche Optimierungen einschränkt.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Hardware \& Software Setup}
+\label{sec:setup}
+
+Alle berichteten Zahlen stammen von einer einzigen Maschine und einem festen Softwarestand. Beides ist hier vollständig dokumentiert, weil Speicher- und Durchsatzwerte ohne diese Angaben nicht einzuordnen sind und weil sich im Verlauf der Arbeit mehrere Befunde als Eigenschaften der verwendeten Bibliotheksversion herausstellten und nicht der Modelle (Abschnitt~\ref{subsec:cache_impl}).
+
+\subsection{Hardware-Spezifikationen}
+
+Alle Experimente wurden auf folgender Hardware durchgeführt:
+
+\begin{itemize}
+    \item \textbf{GPU:} NVIDIA GeForce RTX 5090 (32 GB VRAM, Blackwell Architecture)
+    \item \textbf{CPU:} AMD Ryzen 9 7950X (16 Cores, 32 Threads)
+    \item \textbf{RAM:} 64 GB DDR5-6000
+    \item \textbf{OS:} Windows 11 mit WSL2 (Ubuntu 22.04)
+\end{itemize}
+
+Die RTX 5090 trägt vollständige FP16-Modelle der 7--9B-Klasse samt KV-Cache bis 32k~Tokens. Bereits dort rückt der Speicherbedarf nah an die 32-GB-Grenze (höchster gemessener Peak: Qwen3-8B mit FP16-Cache, 27.5~GB), was in Kapitel~\ref{chap:results} als eigenständiger Befund analysiert wird.
+
+\subsection{Software-Stack}
+
+\begin{itemize}
+    \item \textbf{Deep Learning Framework:} PyTorch~\cite{pytorch2023} 2.8.0 + CUDA 12.8
+    \item \textbf{Transformers:} HuggingFace Transformers~\cite{huggingface_transformers} 5.5.4
+    \item \textbf{Quantisierung:} HQQ~\cite{hqq2023} 0.2.8.post1
+    \item \textbf{VRAM Monitoring:} pynvml 13.0.1 (NVIDIA Management Library)
+    \item \textbf{Statistik:} SciPy~\cite{scipy2020} 1.17.0, NumPy 2.3.5
+    \item \textbf{Python:} 3.12.3
+\end{itemize}
+
+Die exakten Versionen aller Kernkomponenten werden bei jedem Profiler-Lauf automatisch in die JSON-Ergebnisdateien geschrieben (Feld \texttt{environment}), sodass jede Messung ihrer Software-Umgebung eindeutig zuzuordnen ist.
+
+\textbf{Hinweis zur Plattform-Spezifität:} Alle Messungen sind spezifisch für die NVIDIA CUDA-Plattform. Andere Hardware-Backends (AMD ROCm, Apple Metal, Intel oneAPI) können abweichende Overhead-Profile und Quantisierungsverhalten aufweisen und erfordern separate Evaluation.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{VRAM-Messung}
+\label{sec:vram_measurement}
+
+Dieser Abschnitt legt fest, welche Speichergröße die Ergebniskapitel berichten, und begründet anschließend, warum der naheliegende Weg über eine VRAM-Differenz verworfen wurde.
+
+\subsection{Berichtete Peak-Größe}
+\label{subsec:peak_metric}
+
+Die VRAM-Peaks der Ergebniskapitel stammen aus dem PyTorch-Allokator: Zu Beginn jeder Kontextlänge wird die Peak-Statistik zurückgesetzt und anschließend \texttt{torch.\allowbreak cuda.\allowbreak max\_\allowbreak memory\_\allowbreak allocated()} ausgelesen. Berichtet wird der Peak des ersten Decode-Laufs, weil nur dieser dem Deployment-Verhalten entspricht (Abschnitt~\ref{sec:throughput_measurement}). Zusätzlich wird \texttt{max\_\allowbreak memory\_\allowbreak reserved()} protokolliert, geht aber nicht in die Tabellen ein.
+
+Diese Größe umfasst Modellgewichte, KV-Cache und alle vom Allokator gehaltenen Zwischenergebnisse, nicht jedoch den CUDA-Kontext und den Speicher anderer Prozesse. Für die Frage, ob eine Konfiguration auf eine gegebene Karte passt, sind den berichteten Werten daher rund 0.6~GB CUDA-Kontext hinzuzurechnen, auf Systemen mit angeschlossenem Desktop zusätzlich dessen Bedarf. Die Budget-Zuordnungen in Abschnitt~\ref{sec:pareto_results} rechnen diesen Zuschlag ein: Als nutzbar gilt dort eine Konfiguration, wenn ihr Allokator-Peak zuzüglich der 0.6~GB in das Budget passt.
+
+\subsection{Verworfen: VRAM-Differenz mit Baseline-Subtraktion}
+\label{subsec:vram_naive}
+
+Der naheliegende Weg wäre ein anderer gewesen: den Speicher der Karte via \texttt{nvidia-smi} vor und nach einer Operation auslesen und die Differenz bilden. Ein solcher Profiler war der erste Ansatz dieser Arbeit. Bereits vor dem Laden des Modells sind rund 3.7~GB belegt: der CUDA-Kontext aus Treiber-Strukturen, kompilierten Kerneln und PyTorch-Laufzeit ($\sim$250--600~MB), der Desktop Window Manager von Windows ($\sim$3.1~GB) sowie Hintergrundprozesse ($\sim$100~MB). Der Profiler misst deshalb vor der ersten GPU-Operation eine Baseline und subtrahiert sie von allen folgenden Werten:
+\begin{equation}
+\text{VRAM}_{\text{Delta}} = \text{VRAM}_{\text{raw}} - \text{VRAM}_{\text{Baseline}}
+\end{equation}
+Wie groß allein der CUDA-Kontext ist, lässt sich nur an einem möglichst kleinen Modell ablesen, weil er den Messwert dort dominiert: Bei einem 21~MB großen Modell (nanoGPT, 10.65M Parameter) zeigt die Messung ohne Subtraktion 603~MB an. Die Differenz von 582~MB ist der Kontext.\footnote{Diese Vorabmessung stammt aus der Entwicklungsphase des Profilers und lief auf einem headless betriebenen System, nicht auf der in Abschnitt~\ref{sec:setup} beschriebenen Testmaschine. Der Desktop-Anteil entfällt dort, weil kein Bildschirm an der Karte hängt. Erst so lassen sich die beiden Posten trennen.}
+
+Verworfen wurde der Ansatz aus zwei Gründen. Erstens ist die Baseline die Momentaufnahme eines veränderlichen Sockels: Sie hängt an Treiberversion, Desktop-Last und Hintergrundprozessen, und was sich davon während einer Messung ändert, geht ununterscheidbar in das Delta ein. Über wiederholte Läufe derselben Konfiguration blieben die bereinigten Werte immerhin innerhalb von 3\,\%. Zweitens, und entscheidend, ordnet eine Differenz den gemessenen Speicher keinem Posten zu: In ihr stecken KV-Cache, Aktivierungen und Fragmentierung ungetrennt, und der Anteil außerhalb des Caches ist weder klein noch vorhersagbar. Abschnitt~\ref{sec:kv_measurement} beziffert ihn. Eine VRAM-Differenz misst damit den Gesamtbedarf einer Operation, aber nicht die Größe des Caches. Für diese dient die Tensor-basierte Messung des folgenden Abschnitts. VRAM-Deltas erscheinen dort nur noch als Kontrastfall, der zeigt, was in der Differenz alles enthalten ist.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{KV-Cache-Größenmessung: Tensor-basierter Ansatz}
+\label{sec:kv_measurement}
+
+Die VRAM-Differenz des vorigen Abschnitts vermischt \emph{Aktivierungen, Fragmentierung und KV-Cache}. Die Cache-Größe selbst wird deshalb mit einem \textbf{Tensor-basierten Ansatz} direkt an den Cache-Tensoren gemessen.
+
+\subsection{Problem: VRAM-Delta enthält Aktivierungen}
+
+\textbf{Aktivierungen} sind Zwischenergebnisse der Berechnungen im neuronalen Netz. Bei der Textgenerierung muss das Modell für jedes neue Token zahlreiche Zwischenwerte im Speicher halten, was bei längeren Texten zum VRAM-Engpass werden kann.
+
+Bereits bei $n = 4096$ Tokens ist das VRAM-Delta $\sim$2$\times$ größer als der theoretische KV-Cache:
+
+\begin{equation}
+\text{VRAM}_{\Delta} = \text{KV-Cache} + \text{Aktivierungen} + \text{Fragmentierung}
+\end{equation}
+
+Für Mistral-7B @ 4096 Tokens:
+\begin{itemize}
+    \item VRAM-Delta: 1.087~GB (gemessen)
+    \item KV-Cache (theoretisch): $128~\text{KiB/token} \times 4096 = 0.500$~GB (Herleitung in Abschnitt~\ref{sec:kv_theory})
+    \item Aktivierungen + Overhead: $\sim$0.587~GB
+\end{itemize}
+
+\subsection{Lösung: Direkte Tensor-Größenmessung}
+
+Statt den VRAM zu überwachen, wird die Größe der \texttt{past\_key\_values}-Tensoren direkt berechnet:
+
+\begin{equation}
+S_{\text{KV}} = \sum_{l=1}^{L} \sum_{t \in \{K, V\}} |t_l| \cdot \text{sizeof}(\text{dtype})
+\label{eq:kv_tensor_size}
+\end{equation}
+
+wobei $|t_l|$ die Anzahl der Elemente im Tensor $t$ (Key oder Value) in Layer $l$ bezeichnet.
+
+Der Rest des VRAM-Deltas lässt sich nicht auf die Attention-Score-Matrix zurückführen: Die Kernel-Verifikation (Abschnitt~\ref{sec:kernel_verification}) weist für Mistral-7B den FlashAttention-Kernel nach, der diese Matrix gerade nicht materialisiert. Bei der längsten hier vermessenen Sequenz ist der größte identifizierbare Posten der Logit-Tensor, den das Legacy-Protokoll dieser Validierungsmessung noch für alle Positionen berechnet: Bei 4096~Tokens und einem Vokabular von 32000 Einträgen sind das allein 250~MiB in FP16, also rund 40\,\% des dortigen Überschusses. Bei den kürzeren Längen trägt diese Erklärung nicht. Dort liegt der gemessene Überschuss teilweise sogar unter dem, was der Logit-Tensor allein belegen müsste, und er verläuft nicht monoton. Eine vollständige Aufschlüsselung wurde nicht vorgenommen und ist für die Aussage dieses Abschnitts auch nicht nötig: Sie lautet, dass der Anteil außerhalb des Caches erheblich und nicht vorhersagbar ist, eine VRAM-Differenz also kein Maß für die Cache-Größe sein kann.
+
+\enlargethispage{2\baselineskip}
+\needspace{22.5\baselineskip}
+\begin{lstlisting}[language=Python, caption={Tensor-basierte KV-Cache-Größenmessung (vereinfacht)}, label=lst:tensor_measurement]
+def measure_kv_cache_size(past_key_values):
+    """
+    Berechne exakte KV-Cache-Groesse aus PyTorch-Tensoren.
+    
+    HINWEIS: Bei quantisierten Caches (HQQ/Quanto) liegen die
+    Daten in _quantized_keys/_quantized_values, nicht in
+    .keys/.values (die enthalten dequantisierte FP16-Daten).
+    Die vollstaendige Implementierung behandelt beide Faelle.
+    
+    Returns: KV-Cache size in GB
+    """
+    kv_cache_bytes = 0
+    
+    for layer_kv in past_key_values:
+        key_tensor, value_tensor = layer_kv
+        # element_size() = Bytes pro Zahl (2 fuer FP16, 1 fuer INT8)
+        # numel() = Anzahl Elemente im Tensor
+        kv_cache_bytes += key_tensor.element_size() * key_tensor.numel()
+        kv_cache_bytes += value_tensor.element_size() * value_tensor.numel()
+    
+    return kv_cache_bytes / (1024**3)  # Convert to GB
+\end{lstlisting}
+
+\subsection{Theoretische Validierung: Mistral-7B}
+\label{sec:kv_theory}
+
+Mistral-7B nutzt \textbf{Grouped-Query Attention (GQA)} mit 32 Query-Heads, aber nur 8 KV-Heads (detailliert erklärt in Abschnitt~\ref{sec:gqa}). Die theoretische KV-Cache-Größe berechnet sich als:
+
+\begin{equation}
+S_{\text{KV}} = 2 \cdot L \cdot h_{\text{KV}} \cdot n \cdot d_h \cdot b
+\label{eq:kv_theory}
+\end{equation}
+
+mit:
+\begin{itemize}
+    \item $L = 32$: Anzahl der Transformer-Layer
+    \item $h_{\text{KV}} = 8$: Anzahl der KV-Heads (Grouped-Query Attention)
+    \item $n$: Sequenzlänge in Tokens
+    \item $d_h = 128$: Head-Dimension, also die Modelldimension 4096 geteilt durch die 32~Query-Heads (deren Anzahl stimmt bei Mistral-7B zufällig mit der Layerzahl überein)
+    \item $b = 2$: Bytes je Element (FP16)
+    \item Faktor 2: Keys und Values
+\end{itemize}
+
+Für Mistral-7B ergibt sich:
+\begin{equation}
+S_{\text{KV}} = 2 \cdot 32 \cdot 8 \cdot n \cdot 128 \cdot 2 = 131\,072 \cdot n \text{ bytes} = 128 \frac{\text{KiB}}{\text{token}}
+\end{equation}
+
+Tabelle~\ref{tab:mistral_kv_validation} prüft, ob die Implementierung den Cache ohne zusätzliche Polsterung anlegt. Mehr kann der Vergleich nicht leisten, denn die gemessenen Tensoren tragen dieselben Größen, aus denen die Formel besteht:
+
+\begin{table}[h]
+\centering
+\caption{KV-Cache-Größe: Theorie vs. Messung (Mistral-7B, FP16)}
+\label{tab:mistral_kv_validation}
+\begin{tabular}{rrrrr}
+\toprule
+\textbf{Seq Len} & \textbf{Theory (GB)} & \textbf{Tensor (GB)} & \textbf{Abweichung (\%)} & \textbf{VRAM $\Delta$ (GB)} \\
+\midrule
+512   & 0.0625 & 0.0625 & 0.0 & 0.080 \\
+1024  & 0.125 & 0.125 & 0.0 & 0.131 \\
+2048  & 0.250 & 0.250 & 0.0 & 0.463 \\
+4096  & 0.500 & 0.500 & 0.0 & 1.087 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Die Tensor-Messung reproduziert die theoretische Formel über alle vier Sequenzlängen exakt. Das bestätigt, dass die Implementierung den Cache ohne zusätzliche Polsterung anlegt. Die Abweichung des VRAM-Deltas geht damit vollständig auf Posten außerhalb des Caches zurück. Welche das im Einzelnen sind, ordnet der folgende Absatz ein.
+
+\needspace{5\baselineskip}
+\subsection{Linearität: KiB pro Token}
+
+Die Linearität der KV-Cache-Größe wird durch die Steigung zwischen zwei Messpunkten validiert:
+
+\begin{equation}
+\text{KiB/Token} = \frac{S_{\text{KV}}(n_2) - S_{\text{KV}}(n_1)}{n_2 - n_1}
+\end{equation}
+
+Für Mistral-7B (1024 vs. 512 tokens):
+\begin{equation}
+\text{KiB/Token} = \underbrace{\frac{0.125 - 0.0625}{1024 - 512}}_{\text{GB je Token}} \cdot \underbrace{1024^2}_{\text{GB} \rightarrow \text{KiB}} = 128~\text{KiB/Token}
+\end{equation}
+
+Dies bestätigt die theoretische Herleitung: Bei 128~KiB pro Token wächst der KV-Cache \emph{exakt linear} mit der Sequenzlänge.
+
+Der Cache folgt dabei nicht dem Attention-Fenster. Die Linearität gilt auch für die beiden Modelle mit begrenztem Attention-Fenster, und das ist bemerkenswert. Mistral-7B beschränkt jedes Token auf die letzten 4096~Tokens, hält aber über alle Kontextlängen konstant 128~KiB/Token vor. Bei 32768~Tokens sind das 4096~MB, obwohl höchstens ein Achtel davon je in eine Attention-Berechnung eingeht. Gemma-4-E4B verhält sich ebenso: Seine 56~KiB/Token entsprechen genau der Summe über alle 24~Layer mit eigenständigen KV-Tensoren, von denen 20 lokale je 256 und die vier globalen je 512 Dimensionen pro Head auf beiden Cache-Seiten führen. Gekürzt wird dabei keiner der lokalen Layer auf sein Attention-Fenster von 512~Tokens.
+
+Dass die Fenster in der \emph{Attention} gleichwohl wirken, zeigt der Retrieval-Test: Bei Mistral-7B wird das Needle in 19 der 20 Versuche genau dann gefunden, wenn es innerhalb der letzten 4096~Tokens liegt. Bei 8192~Tokens gelingen die Tiefen ab 50\,\%, bei 32768~Tokens allein die Tiefe 90\,\%. Der einzige Versuch, der die Regel bricht, liegt bei 16384~Tokens vier Tokens innerhalb der Fenstergrenze und schlägt fehl (Abschnitt~\ref{sec:needle_results}). Gefenstert ist also die Berechnung, nicht der Zwischenspeicher.
+
+Alle Speicherangaben dieser Arbeit beziehen sich auf dieses Verhalten der verwendeten Cache-Implementierung. Eine fenstergewahre Implementierung läge bei Mistral-7B und Gemma-4-E4B deutlich darunter; für die drei Modelle mit globaler Attention ändert sich nichts. Abschnitt~\ref{sec:limitations} ordnet ein, was daraus für die Speicher-Hypothesen folgt.
+
+\textbf{Hinweis zu GQA:} Alle getesteten Modelle nutzen Grouped-Query Attention~\cite{grouped_query_attention2023}, die den KV-Cache bereits architekturell reduziert (Faktor 4--8 gegenüber klassischer Multi-Head Attention). Die theoretische Formel (Gleichung~\ref{eq:kv_theory}) berücksichtigt dies über $h_{\text{KV}}$. Die ausführliche Erklärung von GQA findet sich in Abschnitt~\ref{sec:gqa}. Ein zentrales Ergebnis der Vorarbeit~\cite{behr2026kvquant}: Das GQA-Verhältnis allein erklärt \emph{nicht} die Unterschiede in der Quantisierungstoleranz zwischen Modellen (vgl.\ H2).
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{KV-Verteilungsanalyse}
+\label{sec:kv_distribution}
+
+Die Beobachtung, dass Modelle mit ähnlicher Architektur (GQA, Modellgröße) stark unterschiedliche Quantisierungstoleranz zeigen, motiviert eine tiefergehende Analyse der KV-Tensor-Verteilungen. Dieser Abschnitt beschreibt die Methodik zur Hook-basierten Extraktion und statistischen Auswertung.
+
+Vier Kennzahlen werden dabei erhoben, und sie haben einen unterschiedlichen Status. Die Kurtosis ist ein etabliertes Maß der Statistik mit fester Definition. Outlier-Ratio, Dynamic Range und Varianzverhältnis sind dagegen einfache Kennzahlen, die für diese Arbeit auf den vorliegenden Fall zugeschnitten wurden. Ihre Definitionen sind unten angegeben, weil sie sich nicht auf eine Konvention berufen können. Was sie leisten sollen, ergibt sich jeweils aus dem Quantisierungsmechanismus: Sie fragen aus verschiedenen Richtungen danach, wie stark einzelne Werte den Skalierungsfaktor ihrer Gruppe bestimmen.
+
+\subsection{Hook-basierte Tensor-Extraktion}
+
+Zur Analyse der KV-Verteilungen werden PyTorch Forward-Hooks an den Attention-Layern registriert. Nach einem Forward-Pass mit einem Referenz-Input (WikiText-2, 4096~Tokens, Seed 42) werden die Key- und Value-Tensoren aller Layer extrahiert:
+\needspace{13.7\baselineskip}
+\begin{lstlisting}[language=Python, caption={Hook-basierte Extraktion der KV-Tensoren. Das Listing zeigt den Kern und lässt zwei Punkte der Implementierung weg: die zweite Outlier-Schwelle bei $6\sigma$ und die übrigen Verteilungskennzahlen, die aus demselben Tensor folgen.}, label=lst:kv_hooks]
+kv_stats = {}
+
+def hook_fn(module, input, output, layer_idx):
+    # past_key_values nach Forward-Pass extrahieren
+    cache = output.past_key_values[layer_idx]
+    key_tensor = cache[0].detach().float()  # [batch, heads, seq, dim]
+    z = (key_tensor - key_tensor.mean()) / key_tensor.std()
+    kv_stats[layer_idx] = {
+        'kurtosis': (z**4).mean().item() - 3.0,  # Excess-Kurtosis
+        'outlier_ratio': (z.abs() > 3).float().mean().item()
+    }
+\end{lstlisting}
+
+\subsection{Kurtosis als Verteilungsmetrik}
+\label{subsec:kurtosis}
+
+Die Kurtosis ist keine Konstruktion dieser Arbeit, sondern das vierte standardisierte zentrale Moment einer Verteilung. Pearson~\cite{pearson1905} führte den Begriff 1905 ein. Das $k$-te zentrale Moment ist der Mittelwert der $k$-ten Potenz der Abweichungen vom Mittelwert~$\mu$, also $\mathbb{E}[(X - \mu)^k]$. Standardisiert wird es durch Division durch $\sigma^k$, die $k$-te Potenz der Standardabweichung, damit es nicht mehr von der Streuung abhängt. Die Kurtosis quantifiziert die Schwere der Verteilungsränder relativ zur Normalverteilung und setzt dazu die mittlere vierte Potenz der Abweichung vom Mittelwert ins Verhältnis zur vierten Potenz der Standardabweichung:
+
+\begin{equation}
+\kappa = \frac{\mathbb{E}[(X - \mu)^4]}{\sigma^4} - 3
+\label{eq:kurtosis}
+\end{equation}
+
+Dabei ist $X$ die Menge aller Key-Werte eines Layers, $\mu$ ihr Mittelwert und $\sigma$ ihre Standardabweichung. Der Abzug von 3 verschiebt lediglich den Nullpunkt: Eine Normalverteilung hat den Quotienten 3, sodass die \emph{Excess}-Kurtosis für sie null ergibt und positive Werte unmittelbar als schwerere Ränder zu lesen sind. Im Folgenden ist mit Kurtosis stets diese Excess-Kurtosis gemeint.
+
+Die vierte Potenz ist dabei nicht frei gewählt, sondern die niedrigste, die diese Frage beantworten kann. Die zentralen Momente einer Verteilung beschreiben der Reihe nach verschiedene Eigenschaften: Das erste ist konstruktionsbedingt null, das zweite ist die Varianz und damit die Streuung, das dritte misst als ungerades Moment die Schiefe und verschwindet bei symmetrischen Verteilungen. Erst das vierte sagt etwas über die Randbesetzung aus, unabhängig von Lage und Streuung. Höhere gerade Momente würden die Ränder noch stärker betonen, lassen sich aus endlichen Stichproben aber zunehmend unzuverlässig schätzen. Die Outlier-Ratio im folgenden Abschnitt greift dieselbe Frage deshalb mit einem anderen Mittel auf.
+
+Zur Deutung ist eine verbreitete Fehllesart zu vermeiden: Kurtosis wird häufig als Maß für die ``Spitzigkeit'' einer Verteilung beschrieben. Westfall~\cite{westfall2014} weist nach, dass sie das nicht leistet und ausschließlich die Randbesetzung erfasst. In dieser Arbeit wird sie durchgängig in diesem Sinn verwendet, was auch der Anwendung entspricht: Für die Quantisierung ist maßgeblich, wie weit außen Werte liegen, nicht wie schmal der Gipfel ist.
+
+Interpretation:
+\begin{itemize}
+    \item $\kappa \approx 0$: Normalverteilung (mesokurtisch)
+    \item $\kappa > 0$: Heavy-Tailed (leptokurtisch), also schwerer besetzte Verteilungsränder als bei einer Normalverteilung
+    \item $\kappa$ im zweistelligen Bereich: einzelne Werte dominieren den Wertebereich
+\end{itemize}
+
+Für die Auswertung werden zwei Schwellenwerte gesetzt, 3 und 15. Sie ergeben sich aus dem untersuchten Modellfeld und haben keine verteilungstheoretische Bedeutung. Die formale Grenze zur Leptokurtosis liegt bei $\kappa > 0$. Auf \emph{Modellebene} trennen $\bar{\kappa} < 3$ (mesokurtisch), $3 \leq \bar{\kappa} \leq 15$ (moderat) und $\bar{\kappa} > 15$ (stark leptokurtisch) die drei Regime, mit denen Kapitel~\ref{chap:results} und~\ref{chap:diskussion} arbeiten. Auf \emph{Layer-Ebene} gilt ein Layer ab $\kappa_l > 3$ als Heavy-Tail-Layer. Die Schwelle 3 gilt damit auf beiden Ebenen, bezieht sich aber auf verschiedene Größen: auf Layer-Ebene auf den einzelnen Wert, auf Modellebene auf das Mittel über alle Layer, hinter dem einzelne Layer weit darüber liegen können.
+
+Für die Quantisierung ist hohe Kurtosis problematisch: Der Skalierungsfaktor $s$ (Gleichung~\ref{eq:quant_scale}) wird durch Extremwerte aufgebläht, wodurch die Quantisierungsauflösung für die Mehrheit der Werte sinkt. Ein Modell mit $\kappa = 23$ (Qwen3-8B) besitzt schwerer besetzte Verteilungsränder als eines mit $\kappa = 7$ (Mistral-7B). Der Skalierungsfaktor jeder betroffenen Gruppe wird dort von weiter außen liegenden Werten bestimmt, was den effektiven Informationsverlust bei gleicher Bitbreite vergrößert. Daraus folgt nicht, dass anteilig mehr Werte im Extrembereich lägen: Hohe Kurtosis kann auch von sehr wenigen, sehr weit außen liegenden Werten getragen werden, weshalb die Outlier-Ratio als zweite Kennzahl hinzukommt.
+
+\subsection{Outlier-Ratio}
+
+Dass wenige Extremwerte den Quantisierungsbereich bestimmen, ist der Ausgangspunkt mehrerer Verfahren des Forschungsstands: SpQR~\cite{spqr2023} und Atom~\cite{atom2024} halten sie deshalb in höherer Präzision, KVQuant~\cite{hooper2024kvquant} passt das Gitter an sie an, und Sun et al.~\cite{sun2024massive} beschreiben das Phänomen für die Hidden States. Keine dieser Arbeiten beziffert die Ausprägung als Kennzahl. Komplementär zur Kurtosis wird dafür hier die Outlier-Ratio als Anteil der Werte jenseits eines Vielfachen $k$ der Standardabweichung bestimmt. Berichtet werden zwei Schwellen, $k = 3$ als Standardmaß und $k = 6$ für die Abgrenzung extremer Ränder:
+
+\begin{equation}
+\text{OR}_{k\sigma} = \frac{|\{x_i : |x_i| > k\sigma\}|}{N}, \qquad k \in \{3, 6\}
+\label{eq:outlier_ratio}
+\end{equation}
+
+Gemessen wird der Betrag ohne vorherige Zentrierung. Bei den Key-Tensoren liegt der Mittelwert nahe null, sodass beide Lesarten praktisch zusammenfallen. Unter einer Normalverteilung beträgt die Outlier-Ratio für $3\sigma$ rund 0.27\,\% und für $6\sigma$ etwa zwei Milliardstel. Deutlich höhere Werte deuten auf Heavy-Tail-Verteilungen hin. Die Kombination aus Kurtosis und Outlier-Ratio erlaubt die Unterscheidung zwischen Modellen mit wenigen, aber extremen Ausreißern (hohe Kurtosis, moderate OR) und solchen mit vielen moderaten Ausreißern (moderate Kurtosis, hohe OR). Welche der beiden Schwellen im konkreten Testfeld trennt, ist eine empirische Frage. Abschnitt~\ref{sec:kv_dist_results} wertet beide Schwellen für die fünf Modelle aus.
+
+\subsection{Dynamic Range}
+
+Als dritte Kennzahl wird die Dynamic Range je Layer als Verhältnis des größten Betrags zum mittleren Betrag bestimmt:
+\begin{equation}
+\text{DR} = \frac{\max_i |x_i|}{\frac{1}{N}\sum_i |x_i|} .
+\label{eq:dynamic_range}
+\end{equation}
+Der Name ist der Signalverarbeitung entlehnt, die Bildung als Verhältnis von Spitze zu Mittel ist eine Festlegung dieser Arbeit. Sie misst damit, wie weit der extremste Wert über dem typischen Wert liegt, und ist dimensionslos. Für die Quantisierung ist das unmittelbar relevant, weil der Skalierungsfaktor (Gleichung~\ref{eq:quant_scale}) aus den Extremwerten folgt, die Auflösung aber für die Masse der Werte gebraucht wird: Je größer DR, desto mehr Quantisierungsstufen entfallen auf einen dünn besetzten Randbereich. Anders als Kurtosis und Outlier-Ratio, die die \emph{Form} der Verteilung beschreiben, setzt die Dynamic Range Spitze und Mitte direkt ins Verhältnis. Abschnitt~\ref{sec:kv_dist_results} berichtet die Werte.
+
+\subsection{Varianzverhältnis der Achsen}
+\label{subsec:variance_ratio}
+
+Die vierte Kennzahl vergleicht die beiden möglichen Quantisierungsachsen unmittelbar. Sie greift eine Beobachtung von KIVI~\cite{kivi2024} auf, wonach im Key-Cache wenige feste Kanäle durchgängig große Beträge tragen, im Value-Cache dagegen kein solches Muster erkennbar ist. KIVI leitet daraus seine Achsenwahl ab, beziffert die Asymmetrie aber nicht. Genau das leistet das hier gebildete Verhältnis. Für jeden Layer werden zwei Größen bestimmt: die Varianz je Feature-Kanal über die Tokens hinweg, gemittelt über die Kanäle ($\overline{\text{Var}}_{\text{Kanal}}$), und die Varianz je Token über seine Kanäle hinweg, gemittelt über die Tokens ($\overline{\text{Var}}_{\text{Token}}$). Das Verhältnis beider Größen,
+\begin{equation}
+\text{VR} = \frac{\overline{\text{Var}}_{\text{Kanal}}}{\overline{\text{Var}}_{\text{Token}}},
+\label{eq:variance_ratio}
+\end{equation}
+gibt an, welche Achse die stärkere Streuung trägt. Werte unter eins bedeuten, dass die Werte innerhalb eines Tokens über seine Kanäle hinweg weiter streuen als die Werte eines Kanals über die Tokens hinweg. Da ein Parameterpaar $(s, z)$ immer für eine Gruppe entlang der gewählten Achse gilt, ist das Verhältnis ein direkter Hinweis darauf, welche Achsenwahl den kleineren Fehler erwarten lässt: Je kleiner VR, desto mehr Streuung muss eine per-Token-Gruppe auffangen. Abschnitt~\ref{sec:kivi_results} wertet die Kennzahl im Vergleich von HQQ und KIVI aus.
+
+\subsection{Aggregation über die Layer}
+
+Die Kurtosis wird je Layer über alle Key-Werte dieses Layers bestimmt, also über alle KV-Heads, Tokens und Kanäle gemeinsam, und anschließend über die Layer gemittelt:
+\begin{equation}
+\bar{\kappa}_{\text{Modell}} = \frac{1}{L} \sum_{l=1}^{L} \kappa_{l}^{\text{Key}}
+\label{eq:kappa_agg}
+\end{equation}
+
+Eine Aufteilung nach Heads findet dabei nicht statt. Das hat eine Folge, die bei der Deutung mitzulesen ist: Ein einzelner Head mit extremen Werten hebt den Kennwert seines Layers und damit den Modellmittelwert, auch wenn die übrigen Heads unauffällig sind. Ein Argument spricht dafür, dass eine head-weise Auswertung näher am Wirkmechanismus läge: Die Quantisierungsgruppen umfassen 64~Werte, und da die Head-Dimension aller fünf Modelle ein Vielfaches davon ist (128 beziehungsweise 256), liegt jede Gruppe vollständig innerhalb eines Heads. Der Schaden entsteht also head-weise, während die Kennzahl über Heads hinweg mittelt. Ob eine Kurtosis je Head, etwa über den Median zusammengefasst, den Schaden besser vorhersagt, ist damit eine offene Frage. Sie würde eine erneute Extraktion an allen fünf Modellen erfordern und wurde hier nicht geprüft. Die Anzahl der Heavy-Tail-Layer nach der oben gesetzten Schwelle $\kappa_l > 3$, relativ zur Gesamtzahl, gibt Aufschluss über die Verbreitung des Phänomens im Modell (vgl.\ Tabelle~\ref{tab:kurtosis_summary}).
+
+\subsection{Stabilität gegenüber der Kalibrationsstichprobe}
+\label{subsec:kurtosis_stability}
+
+Die Kennzahlen beruhen auf einem einzelnen Textausschnitt (WikiText-2, 4096~Tokens, Seed~42). Wie stark sie davon abhängen, prüft ein Abgleich mit einer zweiten Stichprobe, die sich davon so weit unterscheidet, wie es im Rahmen dieser Experimente möglich war: Das Skript des Rotationsexperiments (Abschnitt~\ref{sec:mechanismus_results}) erhebt dieselben Größen an 4096~Tokens, die aus einem rund 410-fach wiederholten Satz bestehen.\footnote{Der Satz lautet ``The quick brown fox jumps over the lazy dog.'' (Skript \texttt{experiment\_rotation.py} im Repositorium).} Der Vergleich stellt damit natürlichen enzyklopädischen Text einer hochgradig redundanten Eingabe gegenüber und nicht nur zwei Ausschnitte desselben Korpus. Da beide Stichproben gleich lang sind, geht ein Unterschied allein auf den Text zurück. Verglichen werden zwei Dinge, die für die Auswertung unterschiedlich schwer wiegen: die absoluten Kennwerte und die Rangfolge der Layer, letztere über den Spearman-Koeffizienten. Maßgeblich für Modell- und Layer-Auswahl ist allein die Ordnung; eine gleichmäßige Verschiebung aller Werte wäre folgenlos. Abschnitt~\ref{subsec:kurtosis_stability_results} berichtet den Abgleich.\footnote{Auch dieser Vergleich stammt aus \texttt{statistical\_tests.py} (Abschnitt~\ref{sec:statistics}).}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{KV-Cache-Quantisierung: Methoden und Mechanismus}
+\label{sec:kv_quant}
+
+Quantisierung reduziert den Speicherbedarf des KV-Caches, indem FP16-Fließkommazahlen durch ganzzahlige Werte niedrigerer Bitbreite approximiert werden. Dieser Abschnitt beschreibt den zugrundeliegenden Mechanismus sowie die in dieser Arbeit eingesetzten Methoden HQQ und KIVI.
+
+\subsection{Lineare Quantisierung}
+\label{subsec:linear_quant}
+
+Das Grundprinzip der linearen (affinen) Quantisierung ist eine umkehrbare Skalierungsabbildung. Für einen Tensor $X$ mit Bitbreite $b$ werden ein Skalierungsfaktor $s$ und ein Nullpunkt $z$ bestimmt:
+
+\begin{equation}
+s = \frac{\max(X) - \min(X)}{2^b - 1}, \qquad z = \text{round}\!\left(\frac{-\min(X)}{s}\right)
+\label{eq:quant_scale}
+\end{equation}
+
+Quantisierung und Dequantisierung ergeben sich dann als:
+
+\begin{equation}
+X_q = \text{clamp}\!\left(\text{round}\!\left(\frac{X}{s} + z\right),\; 0,\; 2^b - 1\right), \qquad \hat{X} = s \cdot (X_q - z)
+\label{eq:quant_dequant}
+\end{equation}
+
+Die $2^b$ darstellbaren Stufen bilden ein gleichmäßiges Raster über dem Wertebereich von $X$, dessen Abstand gerade $s$ beträgt. Dieses Raster wird im Folgenden als \emph{Quantisierungsgitter} bezeichnet. Der entstehende Quantisierungsfehler $\|X - \hat{X}\|$ ist proportional zu $s$: ein einzelner Ausreißer in $X$ vergrößert den Wertebereich, hebt $s$ an und vergröbert damit das Gitter für alle übrigen Werte. Dieses Problem motiviert ausreißer-robuste Methoden.
+
+\textbf{On-the-fly-Dequantisierung:} Im Betrieb werden quantisierte Keys und Values unmittelbar vor der Attention-Berechnung in FP16 zurückkonvertiert. Die temporären FP16-Kopien werden nach der Berechnung sofort verworfen und binden keinen dauerhaften VRAM. Als kurzlebige Allokationen gehen sie jedoch in den gemessenen Peak ein. Sie fallen nur in den quantisierten Läufen an und sind in der Peak-Zerlegung des Abschnitts~\ref{sec:kv_compression} nicht gesondert ausgewiesen. Ihre Größe wurde nicht bestimmt.
+
+\subsection{Half-Quadratic Quantization (HQQ)}
+\label{subsec:hqq}
+
+Statt den Zero-Point $z$ analytisch per MinMax festzulegen, optimiert HQQ~\cite{hqq2023} ihn bei festgehaltenem Skalierungsfaktor $s$. Minimiert wird dabei nicht der quadratische Fehler, sondern einer, der wenige große Abweichungen zulässt, solange die meisten nahe null bleiben (\emph{sparsity}-fördernd):
+
+\begin{equation}
+\min_{z} \;\bigl\| X - \hat{X}(s, z) \bigr\|_p^p, \qquad p < 1
+\label{eq:hqq_objective}
+\end{equation}
+
+Dabei bezeichnet $\hat{X}(s, z)$ die aus den Parametern rekonstruierten Werte und $\|\cdot\|_p^p$ die Summe der Beträge aller Abweichungen, jeweils in die Potenz $p$ erhoben. Für $p = 2$ ergäbe das die gewohnte Summe der Fehlerquadrate; HQQ wählt $p < 1$. Der Unterschied ist wesentlich. Ein quadratischer Fehler wird gerade von den größten Abweichungen dominiert, sodass einzelne Ausreißer die Parameter bestimmen. Die $\ell_p$-Norm mit $p < 1$ gewichtet große Abweichungen dagegen unterproportional: Sie modelliert die Fehlerverteilung als hyper-Laplace-verteilt~\cite{hqq2023} und lässt Extremwerte weniger stark durchschlagen. Der Preis ist ein nicht-konvexes Problem ohne geschlossene Lösung. Hier setzt der namensgebende \emph{Half-Quadratic}-Löser an, der das Problem über eine Hilfsvariable in zwei Teilprobleme aufspaltet und diese abwechselnd jeweils in geschlossener Form löst. Alle Messungen dieser Arbeit übernehmen den Standardwert der Referenzimplementierung, $p = 0.7$.
+
+Der Name bezieht sich auf das Lösungsverfahren. Die $\ell_p$-Norm mit $p < 1$ ist nicht konvex und lässt sich nicht in einem Zug minimieren. Half-Quadratic Splitting führt deshalb eine Hilfsvariable ein, die den nicht-quadratischen Anteil des Ziels aufnimmt, und löst abwechselnd zwei Teilprobleme: eines in geschlossener Form für die Hilfsvariable und ein quadratisches für den Zero-Point. Nur die Hälfte des Problems bleibt damit quadratisch, worauf die Bezeichnung anspielt~\cite{hqq2023}.
+
+Die Quantisierung wird in Gruppen durchgeführt (typisch: \texttt{group\_size}~$= 64$), wobei jede Gruppe ein eigenes FP16-Paar $(s, z)$ speichert. Diese Metadaten erklären den messbaren VRAM-Overhead oberhalb des theoretischen Bitbreite-Verhältnisses.
+
+In dieser Arbeit wird HQQ mit \texttt{axis~= 1} betrieben, sodass eine Gruppe innerhalb eines Tokens über dessen Feature-Kanäle gebildet wird (per-Token-Quantisierung).
+
+\subsection{KIVI: Per-Channel-Quantisierung für Keys}
+\label{subsec:kivi}
+
+KIVI~\cite{kivi2024} nutzt eine andere Granularitätsstrategie. Anschaulich lässt sich der Cache \emph{eines KV-Heads} in einem Layer als Matrix lesen, deren \emph{Zeilen} die Tokens und deren \emph{Spalten} die Feature-Kanäle dieses Heads sind. Ein Layer hält so viele dieser Matrizen, wie er KV-Heads besitzt (Tabelle~\ref{tab:model_selection}). Die Quantisierungsachse legt fest, in welche Richtung die Gruppen der Größe \texttt{group\_size} gebildet werden: Bei \texttt{axis~= 1} (per-Token, wie bei HQQ) liegen die 64 Werte einer Gruppe innerhalb desselben Tokens und benachbart in der Kanaldimension; bei \texttt{axis~= 0} (per-Channel) liegen sie im selben Feature-Kanal und erstrecken sich über 64 aufeinanderfolgende Tokens.
+
+Für die Reichweite einer Gruppe ist dabei die Zahl der Kanäle je Head maßgeblich, also die Head-Dimension $d_h$. Sie beträgt bei vier der fünf Modelle 128 und bei Gemma-4-E4B 256 (Tabelle~\ref{tab:model_metrics}), ist also stets ein Vielfaches der Gruppengröße 64. Eine Gruppe liegt damit in keinem Fall über einer Head-Grenze: Skalierungsfaktor und Nullpunkt werden immer von Werten desselben Heads bestimmt. Für die Deutung der Verteilungskennzahlen ist das von Belang (Abschnitt~\ref{sec:kv_distribution}).
+
+KIVI setzt \texttt{axis\_key~= 0} für Key-Tensoren, da bestimmte Feature-Kanäle in Key-Vektoren konsistent überdurchschnittlich hohe Aktivierungswerte aufweisen. Per-Token-Quantisierung würde diesen einzelnen großen Kanal zwingen, den Skalierungsfaktor seiner Gruppe anzuheben und damit die Auflösung für die übrigen 63 Kanäle dieser Gruppe zu verschlechtern. Per-Channel-Quantisierung passt den Wertebereich jedes Kanals individuell an und vermeidet diesen Fehler~\cite{kivi2024}.
+
+Für Value-Tensoren verwendet KIVI \texttt{axis\_value~= 1} (per-Token), da Value-Vektoren gleichmäßigere kanalweise Werteverteilungen aufweisen.
+
+Umgesetzt wird in dieser Arbeit KIVIs Achsenstrategie innerhalb des HQQ-Backends, nicht die Referenzimplementierung der Veröffentlichung. Gegenüber dem symmetrischen Betrieb ändert sich damit genau ein Parameter, nämlich \texttt{axis\_key}. Die Behandlung der Values bleibt in beiden Konfigurationen identisch. Wo diese Arbeit im Folgenden kurz von \emph{KIVI} spricht, ist stets diese Konfiguration gemeint und nicht das Gesamtverfahren der Veröffentlichung. Worin sich beide unterscheiden, fasst Abschnitt~\ref{subsec:kivi_vergleich} zusammen.
+
+\subsection{Residual Buffer}
+\label{subsec:residual_buffer}
+
+Sowohl HQQ als auch KIVI unterstützen einen Residual Buffer (\texttt{residual\_length~= 128}): die jüngsten 128 Tokens im KV-Cache werden unquantisiert in FP16 gehalten und erst quantisiert, wenn der Puffer voll ist.
+
+Notwendig ist er nur für die kanalweise Achse. Bei \texttt{axis~= 0} erstreckt sich eine Quantisierungsgruppe über mehrere Tokens, und ein Parameterpaar $(s, z)$ lässt sich erst bestimmen, wenn genügend Tokens vorliegen. Das ist bei der tokenweisen Erzeugung während der Decodierung zunächst nicht der Fall. KIVI beschreibt den Puffer entsprechend als Konsequenz seiner Achsenwahl~\cite[S.~2]{kivi2024}. Bei \texttt{axis~= 1} entfällt dieser Grund, weil eine Gruppe innerhalb eines Tokens über dessen Feature-Kanäle gebildet wird und mit dem Token vollständig ist.
+
+Für die HQQ-Konfigurationen bleibt der Puffer damit eine Qualitätsmaßnahme: Die jüngsten Tokens bleiben fehlerfrei, was ins Gewicht fällt, wenn aktuelle Query-Vektoren bevorzugt auf nahe zurückliegende Tokens zugreifen. Er wird in allen Konfigurationen gleich gesetzt, damit sich die Bitbreiten untereinander vergleichen lassen.
+
+Der feste VRAM-Overhead des Residual Buffers beträgt für Mistral-7B:
+
+\begin{equation}
+\Delta_{\text{residual}} = 128~\text{Tokens} \times 128~\frac{\text{KiB}}{\text{Token}} = 16~\text{MiB}
+\end{equation}
+
+Dieser Overhead ist unabhängig von der gewählten Bitbreite. Gemeinsam mit den HQQ-Gruppenmetadaten erklärt er die messbare Abweichung vom theoretisch-linearen Skalierungsverhalten, und zwar in nachrechenbarer Größenordnung. Bei \texttt{group\_size}~$= 64$ und je einem FP16-Paar $(s, z)$ fallen 4~Bytes auf 64~Elemente, also 0.0625~Bytes pro Element. Der FP16-Cache von Mistral-7B umfasst bei 32k~Tokens 4096~MB, das sind rund $2.1 \cdot 10^9$ Elemente und damit etwa 128~MB an Metadaten. Der Residualpuffer geht in diese Rechnung nicht zusätzlich ein: Alle gemessenen Kontextlängen sind Vielfache seiner Größe von 128~Tokens, sodass er zum Messzeitpunkt geleert ist und sämtliche Tokens quantisiert vorliegen. Gemessen werden 2176~MB gegenüber 2048~MB theoretisch. Die Metadaten erklären diesen Überschuss von 128~MB exakt (Tabelle~\ref{tab:kv_vram}).
+
+\subsection{Die fünf evaluierten Konfigurationen}
+\label{subsec:quantconfig}
+
+Aus den beiden Verfahren ergeben sich die fünf Konfigurationen, die alle Modelle durchlaufen. Die Achsenbezeichnung folgt dabei durchgängig der oben eingeführten Lesart: \texttt{axis~= 1} bildet die Gruppen innerhalb eines Tokens über dessen Feature-Kanäle, \texttt{axis~= 0} innerhalb eines Feature-Kanals über aufeinanderfolgende Tokens.
+\begin{itemize}
+    \item \textbf{FP16:} Baseline ohne Quantisierung (16 Bit pro Wert)
+    \item \textbf{INT8-HQQ:} 8 Bit, \texttt{group\_size}~$= 64$, Keys und Values per-Token (\texttt{axis~= 1})
+    \item \textbf{INT4-HQQ:} 4 Bit, \texttt{group\_size}~$= 64$, Keys und Values per-Token (\texttt{axis~= 1})
+    \item \textbf{INT2-HQQ:} 2 Bit, \texttt{group\_size}~$= 64$, Keys und Values per-Token (\texttt{axis~= 1})
+    \item \textbf{INT2-KIVI:} 2 Bit, Keys per-Kanal (\texttt{axis~= 0}), Values per-Token (\texttt{axis~= 1})
+\end{itemize}
+
+Die drei HQQ-Konfigurationen behandeln beide Cache-Seiten gleich und heißen in dieser Arbeit daher \emph{symmetrisch}. KIVI unterscheidet sie und heißt entsprechend \emph{asymmetrisch}. Gemeint ist dabei stets die Achsenwahl, nicht die Symmetrie des Quantisierungsgitters. Der Residualpuffer beträgt in allen quantisierten Konfigurationen 128~Tokens, die jüngsten Tokens bleiben also in FP16.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Perplexitäts-Evaluationsprotokoll}
+\label{sec:ppl_protocol}
+
+Die Perplexitäts-Evaluation erfolgt auf dem vollständigen WikiText-2-Testset~\cite{wikitext2017} mittels Sliding-Window-Verfahren mit fester Fensterbreite (4096~Tokens). Für jede Kombination aus Modell und Bitbreite wird die PPL separat gemessen. Das Sliding-Window-\emph{Evaluationsverfahren} ist dabei nicht mit der Sliding-Window-\emph{Attention} einzelner Modelle zu verwechseln (etwa Mistral-7B, dessen Attention-Maske jedes Token auf die letzten 4096 Tokens beschränkt): Ersteres beschreibt, wie das Testkorpus in Fenster zerlegt an das Modell übergeben wird, und ist für alle fünf Modelle identisch; Letzteres ist eine Architektureigenschaft des jeweiligen Messobjekts. Die Fensterbreite 4096 stellt zudem sicher, dass alle Modelle innerhalb ihres trainierten Positionsbereichs evaluiert werden (Yi-1.5-9B: \texttt{max\_\allowbreak position\_\allowbreak embeddings} = 4096).
+
+%% Unter der Überschrift passen sonst nur zwei Zeilen auf die Seite; die
+%% Aufzählung, in die sie einleiten, begänne erst auf der Folgeseite.
+\needspace{9\baselineskip}
+\subsection{Warmup und Messphase}
+
+Das Profiling-Skript trennt Warmup und Messung, um Lazy-Initialization-Artefakte von PyTorch und CUDA auszuschließen:
+\begin{enumerate}
+    \item \textbf{Warmup-Phase:} 2 Forward-Passes mit kurzem Input (128 Tokens), um CUDA-Kernels zu kompilieren und Speicher-Allokationen abzuschließen
+    \item \textbf{Messphase:} PPL-Evaluation über das vollständige WikiText-2-Testset mit fester Sliding-Window-Breite von 4096~Tokens (Stride 2048)
+\end{enumerate}
+
+Die PPL wird pro Modell-Quantisierungs-Kombination einmal gemessen. Die Eingabeseite ist dabei deterministisch: Der Korpus wird in fester Reihenfolge in Fenster zerlegt, es wird nicht gesampelt, und alle Zufallsquellen sind mit festen Seeds initialisiert (Abschnitt~\ref{sec:protocol}). Das allein garantiert noch keine bitgleichen Ergebnisse, weil GPU-Reduktionen ihre Summationsreihenfolge nicht festlegen. Die Messreihen dieser Arbeit erlauben jedoch eine empirische Prüfung, da mehrere Konfigurationen in unabhängigen Läufen wiederholt wurden: Von 20 mehrfach gemessenen Modell-Bitbreiten-Kombinationen liefern 16 bitgleiche Perplexitätswerte, und beim VRAM-Peak sind es 80 von 90 Messpunkten. Die Abweichungen entfallen ausnahmslos auf Gemma-4-E4B und trennen dort nicht Wiederholungen, sondern die beiden Kernel-Pfade aus Abschnitt~\ref{sec:gemma_fallstudie}. Innerhalb eines Pfades stimmen auch dessen Werte überein. Die arithmetische Streuung liegt damit unterhalb der berichteten Anzeigegenauigkeit, und der INT8-Befund in der dritten Nachkommastelle ist kein Reduktionsrauschen. Differenzen unterhalb der berichteten Anzeigegenauigkeit bleiben gleichwohl ohne Aussage. Die PPL ist zudem von der Profiling-Kontextlänge unabhängig: Sie quantifiziert den intrinsischen Qualitätseffekt der Cache-Quantisierung, während Durchsatz- und Speichermetriken pro Kontextlänge erhoben werden. Die feste Fensterbreite hält die PPL-Werte über alle Konfigurationen direkt vergleichbar.
+
+\subsection{Sliding-Window-PPL}
+
+Für eine Sequenz der Länge $N$ und Fensterbreite $w$ (Kontextlänge) wird die PPL iterativ berechnet:
+\begin{equation}
+\text{PPL} = \exp\left( -\frac{1}{N} \sum_{j} \sum_{i \in T_j} \log p\bigl(x_i \mid x_{b_j : i-1}\bigr) \right)
+\end{equation}
+
+Dabei bezeichnet $b_j$ den Beginn des $j$-ten Fensters und $T_j$ die Positionen, die in diesem Fenster erstmals bewertet werden. Jedes Token geht damit genau einmal in die Summe ein. Die Fenster überlappen mit einem Stride von $w/2$, sodass der Kontext eines bewerteten Tokens ab dem zweiten Fenster zwischen $w/2$ und $w-1$ Tokens umfasst. Allein im ersten Fenster, das keine Vorgeschichte hat, reicht er von null bis $w-1$. Die Überlappung vermeidet damit die Überschätzung der PPL, die bei disjunkten Fenstern entstünde, weil dort die ersten Positionen jedes Fensters nahezu ohne Kontext bewertet würden. Ein rollendes Fenster mit vollem Kontext für jede Position würde $N$ Forward-Passes erfordern und wird hier nicht verwendet.
+
+\textbf{Wie der quantisierte Cache in die Messung eingeht.} Ein Fenster in einem Durchlauf zu bewerten, würde die Quantisierung verfehlen: Die \texttt{QuantizedCache}-Klassen von Transformers geben beim ersten \texttt{update()} die unveränderten Tensoren zurück und quantisieren erst danach, sodass ein einzelner Forward-Pass die Dequantisierungsfehler gar nicht sieht. Jedes Fenster wird deshalb in zwei Durchläufe zerlegt. Der erste verarbeitet den Überlappungsbereich und füllt damit den Cache; der zweite bewertet die neu hinzukommenden Positionen und liest dabei durch den bereits quantisierten Cache. Nur der zweite Durchlauf geht in die Summe ein. Das erste Fenster besitzt keinen Überlappungsbereich und wird daher in einem Durchlauf ohne Cache bewertet, also identisch zur FP16-Referenz. Bei rund 4096 von mehreren hunderttausend bewerteten Tokens fällt das nicht ins Gewicht, verschiebt die quantisierten Werte aber geringfügig zugunsten der Quantisierung. Ohne diese Zerlegung würde die Messung eine Quantisierung ausweisen, die tatsächlich nicht stattgefunden hat. Aufgefallen ist der Fehler in einer frühen Messreihe dieser Arbeit: Bei Mistral-7B ergaben alle Konfigurationen dieselbe Perplexität von 4.611, also genau den FP16-Wert.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Needle-in-a-Haystack-Protokoll}
+\label{sec:needle_protocol}
+
+Ergänzend zur Perplexität prüft ein Retrieval-Test, ob die Quantisierung die gezielte Informationsentnahme aus langen Kontexten stört. Das Verfahren folgt Kamradt~\cite{needleinhaystack2024} in der Anlage und RULER~\cite{ruler2024} in den Details. RULER ist eine Sammlung von Aufgaben zur Bewertung von Long-Context-Modellen. Übernommen werden daraus das Füllmaterial und die Bewertungsvorschrift, nicht der übrige Aufgabenkatalog.
+
+\textbf{Aufbau:} Als \emph{Needle} dient der Satz ``The special magic number for this experiment is 7492. Remember this number: 7492.'' Das Füllmaterial besteht aus den fünf zyklisch wiederholten Rauschsätzen des RULER-Haystack-Typs \texttt{noise}~\cite[S.~4]{ruler2024}.\footnote{Die fünf Sätze lauten ``The grass is green. The sky is blue. The sun is yellow. Here we go. There and back again.''} Sie enthalten bewusst keine Zahlen, damit keine Verwechslung mit dem numerischen Needle entstehen kann. Das Needle wird an einer von fünf relativen Positionen eingefügt (10, 25, 50, 75 und 90\,\% der Textlänge).
+
+\textbf{Abfrage:} Statt einer Frage wird der Satzanfang des Needles wiederholt (``The special magic number for this experiment is''), sodass das Modell den Wert nur vervollständigen muss. Diese Vervollständigungsform ist für Basismodelle ohne Instruction-Tuning angemessen, die auf Textfortsetzung trainiert sind und nicht auf Antworten. Generiert werden bis zu 32 Tokens mit deterministischem Greedy-Decoding.
+
+\textbf{Bewertung:} Ein Versuch gilt als erfolgreich, wenn die Zeichenkette \texttt{7492} in der Ausgabe vorkommt (Groß- und Kleinschreibung ignoriert). Das entspricht der \texttt{string\_match\_all}-Metrik aus RULER.
+
+\textbf{Stichprobe:} Je Modell-Konfiguration ergeben vier Kontextlängen (4k, 8k, 16k, 32k) mal fünf Positionen \emph{20 Versuche}, also fünf je Kontextlänge. Eine Erfolgsrate pro Kontextlänge kann damit nur die Werte 0, 20, 40, 60, 80 oder 100\,\% annehmen. Einzelne Zwischenwerte sind entsprechend unsicher und werden in Kapitel~\ref{chap:results} nicht als Verlauf gedeutet. Belastbar sind die kategorischen Fälle, in denen alle oder keiner der Versuche gelingen.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Statistische Auswertung}
+\label{sec:statistics}
+
+Der Zusammenhang zwischen Verteilungskennzahlen und Qualitätsverlust wird über den Spearman-Rangkorrelationskoeffizienten $\rho$~\cite{spearman1904} bestimmt. Die Wahl fällt auf ein Rangverfahren, weil $|\Delta\text{PPL}|$ über mehr als sieben Größenordnungen streut (von $0.001$ bis über $35\,000$) und einzelne Extremwerte eine Produkt-Moment-Korrelation dominieren würden. Rangverfahren setzen zudem keine Linearität voraus, sondern nur Monotonie, was der Hypothese entspricht: Höhere Kurtosis soll mit größerem Schaden einhergehen, ohne dass eine funktionale Form behauptet wird.
+
+Ausgewertet wird auf zwei Ebenen. Je Bitbreite ergeben die fünf Modelle $n = 5$ Punkte. Zusätzlich werden die INT4- und INT2-Punkte zu $n = 10$ gepoolt, um beide Stufen gemeinsam zu betrachten. Die gepoolte Auswertung ist mit Vorsicht zu lesen: Sie verdoppelt die Fallzahl, enthält aber weiterhin nur fünf verschiedene Kurtosis-Werte, jeden doppelt, und je zwei Punkte stammen vom selben Modell. Die effektive Teststärke liegt damit näher an $n = 5$ als an $n = 10$. Abschnitt~\ref{sec:limitations} ordnet das ein. Ein Signifikanzniveau wird nur dort angesetzt, wo ein Test tatsächlich entscheidet: Für den Mann-Whitney-Vergleich in Abschnitt~\ref{subsec:architektur} gilt $\alpha = 0.05$.
+
+Um die in H3a behauptete Überlegenheit gegenüber architekturellen Kennzahlen zu prüfen, wird dieselbe Korrelation zusätzlich für GQA-Verhältnis, Parameterzahl, Layerzahl und Anzahl der KV-Heads gebildet (Abschnitt~\ref{sec:kurtosis_predictor}). Bei fünf Modellen ist keine dieser Kennzahlen für sich aussagekräftig. Die Auswertung dient dem Vergleich der Prädiktoren untereinander, nicht dem Nachweis eines Zusammenhangs für jede einzelne.
+
+Für den Vergleich zweier Layer-Gruppen innerhalb eines Modells (Abschnitt~\ref{subsec:architektur}) wird der Mann-Whitney-U-Test~\cite{mannwhitney1947} verwendet, ebenfalls rangbasiert und ohne Verteilungsannahme.
+
+Wo Perplexität und Retrieval auseinanderfallen (Abschnitt~\ref{sec:needle_results}), tritt ein exakter Vorzeichentest hinzu. Er wertet allein die \emph{diskordanten} Versuche aus, also jene, die unter FP16 gelingen und unter Quantisierung ausfallen oder umgekehrt, und prüft, ob deren Richtung durch Zufall erklärbar ist. Fallen alle $k$~diskordanten Versuche in dieselbe Richtung, beträgt der zweiseitige $p$-Wert $2 \cdot 2^{-k}$. Zwei Einschränkungen sind mitzulesen. Der Test setzt die 20~Versuche einer Konfiguration als unabhängig an, während die Ausfälle nach Kontextlänge klumpen (Abschnitt~\ref{sec:needle_results}). Zudem ist die Teststärke bei höchstens 20~Versuchen je Konfiguration gering. Sein Ergebnis ist deshalb als Größenordnung zu lesen und nicht als scharfe Schranke.
+
+\textbf{Berechnung.} Alle Kennwerte stammen aus \texttt{scipy.stats} (Version~1.17.0)~\cite{scipy2020} und werden zweiseitig ausgewertet.\footnote{Skript \texttt{statistical\_tests.py} im Repositorium; es liest die Kurtosis aus den Verteilungsmessungen und die Perplexitätsdifferenzen aus der Profiling-Tabelle und gibt sämtliche hier und in Kapitel~\ref{chap:results} berichteten Kennwerte aus.} Zwei Punkte verdienen dabei eine Anmerkung. Erstens bestimmt \texttt{spearmanr} den $p$-Wert über eine t-Approximation, die eine hinreichend große Stichprobe voraussetzt. Bei $n = 5$ fällt sie zu optimistisch aus. Für die Auswertungen je Bitbreite wird deshalb der exakte Permutationstest berichtet, der alle $5! = 120$ Rangzuordnungen aufzählt. Der Unterschied ist erheblich: Die Näherung ergibt für INT4 $p = 0.037$, die exakte Rechnung $0.083$. Zugleich zeigt sie, wie wenig Auflösung fünf Punkte bieten, denn der kleinstmögliche zweiseitige $p$-Wert beträgt dort $2/120 = 0.017$. Zweitens enthält die gepoolte Auswertung jeden Kurtosis-Wert doppelt. Diese Bindungen behandelt \texttt{spearmanr} über die Produkt-Moment-Korrelation der Ränge, eine vollständige Aufzählung ist bei $10!$ Zuordnungen jedoch nicht mehr sinnvoll. Für den gepoolten Wert wird daher die Näherung berichtet, deren Grenzen der folgende Absatz einordnet.
+
+\textbf{Zum Status des $p$-Werts:} Die Auswahl des Testfelds erfolgte nach dem GQA-Verhältnis und nicht nach der Key-Kurtosis (Abschnitt~\ref{sec:model_selection}). Auf den geprüften Prädiktor wurde also nicht selektiert. Sein $p$-Wert ist damit nicht durch die Auswahl entwertet. Zwei Einschränkungen bleiben gleichwohl. Erstens ist die Stichprobe klein und nicht zufällig gezogen: Fünf Modelle, ausgewählt entlang einer Größe, die sich anschließend selbst als schwacher Prädiktor erwies. Zweitens wurde die Kurtosis an denselben fünf Modellen als Kandidat gefunden, an denen sie anschließend geprüft wird. H3a ist an diesem Feld entstanden und nicht unabhängig von ihm bestätigt. Das ist für eine explorative Frage der übliche Weg und kein Mangel im Vorgehen. Es begrenzt aber die Beweiskraft, denn wer unter mehreren Kandidaten den besten wählt, überschätzt dessen Zusammenhang. Dasselbe gilt für die Regimegrenzen, die aus dem untersuchten Modellfeld abgeleitet sind. Belastbar ist die Auswertung daher als Vergleich der Prädiktoren untereinander und als Beschreibung der Ordnung \emph{innerhalb dieses Testfelds}. Ein unabhängiger Nachweis würde eine zweite Modellmenge erfordern, die weder nach der Kurtosis noch nach dem GQA-Verhältnis gezogen wird.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Durchsatz-Messung}
+\label{sec:throughput_measurement}
+
+Neben Speicherverbrauch und Qualität wird der Laufzeit-Overhead der Quantisierung erfasst. Die Profiling-Suite misst zwei komplementäre Metriken:
+
+\textbf{Prefill-Latenz (ms):} Zeit für den initialen Forward-Pass über den gesamten Prompt, also über die Verarbeitung des Eingabekontexts vor dem ersten erzeugten Token. Diese Phase ist matrixmultiplikations-dominiert. Die Erwartung ist daher, dass der Quantisierungsschritt gegenüber der Attention-Berechnung kaum ins Gewicht fällt. Ob sie zutrifft, prüft Abschnitt~\ref{sec:throughput_results} (H6b).
+
+\textbf{Decode-Durchsatz (Tokens/s):} Generierungsgeschwindigkeit in der autoregressiven Phase, in der die Tokens einzeln nacheinander erzeugt werden. Hier muss bei jedem Schritt der quantisierte KV-Cache dequantisiert werden, was einen messbaren Overhead erzeugt (H6a).
+
+\subsection{Messprotokoll}
+
+\begin{enumerate}
+    \item 2 Warmup-Generierungen, deren Zeiten nicht in die Auswertung eingehen. Sie fangen die einmaligen Kosten der CUDA-Kernel-Kompilierung und der ersten Speicherallokationen ab
+    \item Prefill: 5 getimte Messläufe, berichtet wird der Median
+    \item Decode: ein getimter Messlauf mit 128 generierten Tokens (deterministisches Greedy-Decoding, fester Seed). Die Zahl entspricht der Länge des FP16-Residualpuffers, sodass das Messfenster genau einen Pufferzyklus umfasst: Die erzeugten Tokens füllen ihn einmal, und die Dequantisierungen fallen bei jedem Token und Layer an. Das in Abschnitt~\ref{subsec:overhead} berichtete Verhältnis von 128:1 zwischen Dequantisierung und Quantisierung ist damit der stationäre Wert und kein Artefakt der Fensterlänge. Die Kosten des einzelnen Quantisierungsvorgangs isoliert die Messung allerdings nicht
+    \item Prefill und Decode werden separat getimt (\texttt{torch.\allowbreak cuda.\allowbreak Event} mit \texttt{torch.\allowbreak cuda.\allowbreak synchronize()} vor Start/Stopp)
+    \item Alle Läufe verarbeiten eine einzelne Sequenz, also Batch-Größe~1. Damit gelten sämtliche Speicher- und Durchsatzwerte dieser Arbeit für diesen Fall. Werden mehrere Sequenzen gleichzeitig verarbeitet, teilen sie sich die Gewichte, während jede ihren eigenen Cache mitführt (Abschnitt~\ref{subsec:overhead})
+\end{enumerate}
+
+Die Synchronisierung stellt sicher, dass asynchrone GPU-Operationen vollständig abgeschlossen sind, bevor die Zeitmessung erfolgt. Die Prefill-Latenz wird als Median aus fünf Läufen berichtet. Deren Streuung ist ungleich verteilt: Über alle 100 gemessenen Konfigurationen liegt die relative Spanne im Median bei 2.5\,\%, in 21 Fällen über 5\,\% und in einem Fall bei 216\,\% (Qwen3-8B bei 32k~Tokens, ein einzelner Lauf mit 22.2~s gegenüber 5.2~s Median). Der Median als Kenngröße ist gegen solche Ausreißer unempfindlich; ein Mittelwert wäre es nicht. Stabil sind vor allem die langen Kontexte, etwa Mistral-7B bei 32k~Tokens mit 9840--9870~ms (0.3\,\%). Die Decode-Phase wird dagegen bewusst nur einmal getimt: Der erste Lauf arbeitet auf dem Original-Cache, sodass der unmittelbar danach ausgelesene VRAM-Peak dem Deployment-Verhalten entspricht (Modell plus genau ein Cache). Weitere Läufe müssten auf Kopien des inzwischen gewachsenen Caches arbeiten und dessen Speicherbedarf verdoppeln, was die Messung auf randvollen Karten verfälschen würde. Die Decode-Werte sind daher Einzelmessungen.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Verifikation des effektiven Attention-Kernels}
+\label{sec:kernel_verification}
+
+Alle Messungen dieser Arbeit laufen mit \texttt{attn\_implementation=\dq sdpa\dq}. Diese Einstellung wählt jedoch nur die PyTorch-Schnittstelle \texttt{scaled\_dot\_product\_attention}, nicht den Kernel, der die Attention tatsächlich berechnet. Hinter der Schnittstelle entscheidet ein Dispatcher zur Laufzeit zwischen mehreren Implementierungen: FlashAttention~\cite{flashattention2022}, cuDNN, Memory-Efficient (CUTLASS) und einem naiven Math-Fallback. Die Wahl hängt von der Aufruf-Signatur ab, also von Head-Dimension, Maskentyp, Datentyp und GQA-Flag, und sie geschieht ohne Warnung. Fällt der Dispatcher auf den Math-Kernel zurück, wird die $N \times N$-Score-Matrix vollständig materialisiert. Speicherbedarf und Laufzeit wechseln damit die Komplexitätsklasse, während die Konfiguration weiterhin \texttt{sdpa} meldet. Eine Messreihe kann so unbemerkt ein anderes System vermessen als das beabsichtigte. Abschnitt~\ref{sec:gemma_fallstudie} wertet einen solchen Fall aus dem Testfeld als Fallstudie aus.
+
+Um solche stillen Substitutionen auszuschließen, verifiziert die Profiling-Suite vor jeder Messreihe den effektiven Kernel. Ein kurzer Probe-Forward läuft dabei mit einer instrumentierten Version von \texttt{F.scaled\_dot\_product\_attention}, die jede vorkommende Aufruf-Signatur erfasst. Für jede Signatur wird anschließend zweierlei bestimmt. Erstens die Wählbarkeit: Derselbe Aufruf wird über den Kontextmanager \texttt{sdpa\_kernel()} nacheinander auf je einen der schnellen Kernel beschränkt. Lehnt ein Kernel die Signatur ab, wirft PyTorch einen Laufzeitfehler und nennt den Ablehnungsgrund. Zweitens der tatsächliche Gewinner: Der Aufruf wird unter \texttt{torch.profiler} wiederholt, dessen Trace die Namen der gestarteten CUDA-Kernel enthält. Ein Eintrag wie \texttt{pytorch\_flash::flash\_fwd\_kernel} belegt den FlashAttention-Pfad; erscheinen stattdessen nur GEMM- und Softmax-Kernel, lief der Math-Fallback. GEMM steht dabei für \emph{General Matrix Multiply}, die allgemeine Matrixmultiplikation: Ihr Auftreten zusammen mit einem separaten Softmax-Aufruf zeigt an, dass die Attention aus elementaren Bausteinen zusammengesetzt wurde, statt in einem spezialisierten Kernel zu laufen.
+
+\enlargethispage{2\baselineskip}
+\needspace{16.3\baselineskip}
+\begin{lstlisting}[language=Python, caption={Kern der Kernel-Verifikation: Interposition auf SDPA mit Ausschlusstest je Signatur (vereinfacht).}, label={lst:kernel_probe}]
+orig = F.scaled_dot_product_attention
+
+def spy(q, k, v, **kw):
+    if signature(q, kw) not in seen:   # head_dim, Maske, GQA-Flag
+        # Gewinner: CUDA-Kernel-Namen aus dem Profiler-Trace
+        with torch.profiler.profile() as prof:
+            orig(q, k, v, **kw)
+        # Waehlbarkeit: schnelle Kernel einzeln erzwingen
+        for backend in (FLASH, CUDNN, EFFICIENT):
+            with sdpa_kernel(backend):  # Math ausgeschlossen
+                orig(q, k, v, **kw)     # RuntimeError = nicht waehlbar
+    return orig(q, k, v, **kw)
+
+F.scaled_dot_product_attention = spy  # nur waehrend des Probe-Forwards
+\end{lstlisting}
+
+Ein kurzer Probe-Kontext von 1024 Tokens genügt, denn die Wählbarkeit eines Kernels hängt von der Signatur ab, nicht von der Sequenzlänge. Das Ergebnis gilt damit für alle Kontextlängen einer Messreihe und wird als Feld \texttt{sdpa\_kernel\_probe} in jede Ergebnisdatei geschrieben. Für Messläufe, die vor Einführung dieser Verifikation entstanden, wurde sie nachträglich als separater Validierungslauf durchgeführt und neben den unveränderten Rohdaten abgelegt.\footnote{\texttt{results/raw/long\_context\_v2/kernel\_probe\_validation.json}.} Alle vier Modelle mit einheitlicher Attention liefen nachweislich auf dem FlashAttention-Kernel von PyTorch: Der Trace weist für sie einheitlich \texttt{pytorch\_flash::flash\_fwd\_kernel} aus, und der Ausschlusstest nennt Flash und cuDNN als wählbar. Gemma-4-E4B zeigt dagegen zwei verschiedene Signaturen. Alle 35 lokalen Layer laufen auf dem Memory-Efficient-Kernel (\texttt{fmha\_cutlassF\_f16\_aligned}). Für die sieben globalen Layer ist keiner der schnellen Kernel wählbar, und der Dispatcher fällt auf den Math-Pfad zurück, erkennbar an den reinen Softmax- und GEMM-Kernels im Trace.
+
+Ein Befund aus einer eigenen Vorarbeit zu Attention-Backends~\cite{behr2026backends} und diese Verifikation beschreiben dasselbe Problem aus zwei Richtungen: Dort verfälschte eine still ignorierte Attention-Maske die Qualitätsmessung, hier kann ein still substituierter Kernel die Performance-Messung verfälschen. In beiden Fällen ist die Konfigurationsangabe allein kein Beleg dafür, was tatsächlich ausgeführt wurde.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Messprotokoll: Reproduzierbarkeit}
+\label{sec:protocol}
+
+Um Reproduzierbarkeit zu gewährleisten, folgen alle Experimente diesem Protokoll:
+
+\begin{enumerate}
+    \item \textbf{Baseline-Messung:} VRAM vor GPU-Operationen loggen
+    \item \textbf{Model Loading:} FP16-Gewichte via HuggingFace Transformers laden
+    \item \textbf{Forward Pass:} Deterministischer Input (feste Seeds, \texttt{torch.manual\_seed(42)})
+    \item \textbf{Cache-Messung:} Tensor-Größe via \texttt{element\_size() * numel()}
+    \item \textbf{JSON Export:} Alle Messungen inkl. Timestamp, Hardware-Info speichern
+    \item \textbf{Cleanup:} \texttt{torch.cuda.empty\_cache()} zwischen Messungen
+\end{enumerate}
+
+\textbf{Determinismus:} Alle Zufallszahlen-Generatoren werden mit festen Werten initialisiert. Das allein garantiert noch keine bitgleichen Ergebnisse, weil GPU-Reduktionen ihre Summationsreihenfolge nicht festlegen. Die Reproduzierbarkeit der Qualitätsmessungen folgt vielmehr daraus, dass weder gesampelt noch die Fensterzerlegung variiert wird (Abschnitt~\ref{sec:ppl_protocol}). Die Seeds stellen sicher, dass Auswahl und Reihenfolge der Eingaben über Läufe hinweg gleich bleiben:
+\Needspace*{13\baselineskip}
+\needspace{11.9\baselineskip}
+\begin{lstlisting}[language=Python]
+import torch
+import random
+import numpy as np
+
+torch.manual_seed(42)
+random.seed(42)
+np.random.seed(42)
+torch.cuda.manual_seed_all(42)
+torch.backends.cudnn.deterministic = True
+\end{lstlisting}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Zusammenfassung des methodischen Vorgehens}
+
+Dieses Kapitel etabliert die methodischen Grundlagen für alle nachfolgenden Experimente. Die zwölf vorangegangenen Abschnitte lassen sich wie folgt zusammenfassen:
+
+\begin{enumerate}
+    \item \textbf{Modellauswahl:} Fünf Modelle mit Kurtosis-Spektrum von 0.92 bis 23.01, inklusive Architektur-Grenzfall (Hybrid-Attention, KV-Sharing)
+    \item \textbf{Hardware und Software:} RTX~5090 (Blackwell, 32\,GB) unter festgeschriebenen Versionen von PyTorch, Transformers und HQQ
+    \item \textbf{VRAM-Messung:} berichtet wird der Allokator-Peak des ersten Decode-Laufs; die VRAM-Differenz mit Baseline-Subtraktion ist als Cache-Maß verworfen und dient nur als Kontrastfall
+    \item \textbf{Tensor-basierte KV-Cache-Messung:} exakte Übereinstimmung mit der Formel über vier Sequenzlängen; die Implementierung legt den Cache damit ohne Polsterung an
+    \item \textbf{KV-Verteilungsanalyse:} Hook-basierte Extraktion von Kurtosis, Outlier-Ratio, Dynamic Range und Varianzverhältnis
+    \item \textbf{Quantisierungsmethoden:} HQQ (symmetrisch, group-wise) und KIVI (asymmetrisch, per-channel Keys) in fünf Konfigurationen von FP16 bis INT2
+    \item \textbf{PPL-Protokoll:} Sliding-Window auf WikiText-2 mit Warmup-Phase gegen Lazy-Init-Artefakte
+    \item \textbf{Retrieval-Protokoll:} Needle-in-a-Haystack nach RULER, 20 Versuche je Modell-Konfiguration aus vier Kontextlängen und fünf Needle-Positionen
+    \item \textbf{Statistische Auswertung:} Spearman-Rangkorrelation je Bitbreite und gepoolt, Mann-Whitney-U für Layer-Gruppen, mit ausgewiesener Einschränkung des $p$-Werts unter gezielter Modellauswahl
+    \item \textbf{Durchsatz-Messung:} Separates Timing von Prefill-Latenz und Decode-Tokens/s mit GPU-Synchronisierung
+    \item \textbf{Kernel-Verifikation:} Nachweis des tatsächlich ausgeführten Attention-Kernels je Aufruf-Signatur, um stille Substitutionen hinter der SDPA-Schnittstelle auszuschließen
+    \item \textbf{Reproduzierbarkeit:} Feste Seeds, JSON-Export, vollständige Hardware-/Software-Dokumentation
+\end{enumerate}
+
+Diese Methodik bildet die Grundlage für die Ergebnisse in Kapitel~\ref{chap:results}.

@@ -1,0 +1,317 @@
+%%
+%% Berliner Hochschule für Technik -- Masterarbeit
+%% Long-Context-Effizienz durch KV-Cache-Quantisierung bei Large Language Models
+%%
+%% Autor: Lennart Behr
+%% Betreuer: Prof. Dr. Edlich
+%% Datum: Start November 2025
+%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\documentclass[11pt, a4paper, oneside, openright]{book}
+
+%% BHT Corporate Design
+\usepackage[abgabe]{template/bhtThesis}
+
+%% Reduce vertical space around chapter titles
+\usepackage{etoolbox}
+\makeatletter
+% Reduce space before chapter title (from 50pt to 5pt)
+\patchcmd{\@makechapterhead}{\vspace*{50\p@}}{\vspace*{5\p@}}{}{}
+\patchcmd{\@makeschapterhead}{\vspace*{50\p@}}{\vspace*{5\p@}}{}{}
+% Reduce space between chapter number and title (from 40pt to 15pt)
+\patchcmd{\@makechapterhead}{\vskip 40\p@}{\vskip 15\p@}{}{}
+% Reduce space after chapter title before text (from 40pt to 20pt)
+\patchcmd{\@makechapterhead}{\vskip 40\p@}{\vskip 20\p@}{}{}
+\patchcmd{\@makeschapterhead}{\vskip 40\p@}{\vskip 20\p@}{}{}
+\makeatother
+
+%% Math & Equations
+\usepackage{amsmath,amssymb,amsthm}
+
+%% Algorithms
+% NOTE: Disabled because it triggers float.sty redefinition errors with the BHT template.
+% Re-enable only if algorithm floats are needed and the package conflict is resolved.
+% \usepackage{algorithm}
+% \usepackage{algpseudocode}
+
+%% Tables
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{longtable}  % For multi-page tables
+
+%% Lists (for abbreviations)
+\usepackage{enumitem}
+
+%% Hält Codeblöcke zusammen: erzwingt einen Seitenwechsel nur dann,
+%% wenn der angeforderte Platz auf der laufenden Seite nicht mehr reicht.
+\usepackage{needspace}
+
+%% Figures & Graphics
+\usepackage{graphicx}
+\usepackage{subcaption}
+%% Bildunterschriften eine Stufe kleiner als der Fliesstext. Die
+%% Unterschriften dieser Arbeit sind lang; in Textgroesse lesen sie sich
+%% wie ein weiterer Absatz.
+\captionsetup{font=small}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,shapes.misc,backgrounds}
+
+%% Code Listings
+\usepackage{listings}
+\usepackage{xcolor}
+
+%% Colored boxes for highlights
+\usepackage{tcolorbox}
+
+%% TODO-Marker für Zwischenstand (vor finaler Abgabe auf "false" setzen!)
+\newif\ifshowtodos
+\showtodosfalse % <- auf \showtodostrue ändern um TODOs einzublenden
+
+\ifshowtodos
+  \newcommand{\TODO}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+  \newcommand{\PLANNED}[1]{\textcolor{orange}{\textbf{[GEPLANT: #1]}}}
+  \newcommand{\VERIFY}[1]{\textcolor{purple}{\textbf{[PRÜFEN: #1]}}}
+\else
+  \newcommand{\TODO}[1]{}
+  \newcommand{\PLANNED}[1]{}
+  \newcommand{\VERIFY}[1]{}
+\fi
+
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    commentstyle=\color{gray},
+    stringstyle=\color{red},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    breaklines=true,
+    frame=single,
+    captionpos=b,
+    %% Knapper als der Standard-\medskipamount: verhindert, dass Kastenlinie
+    %% und Unterschrift eines sonst passenden Listings auf die Folgeseite rutschen.
+    aboveskip=0.7\baselineskip,
+    belowskip=0.4\baselineskip
+}
+
+%% Abstaende um abgesetzte Formeln leicht straffen. Gewinnt auf formellastigen
+%% Seiten die ein bis zwei Zeilen, die ein Code-Listing zum Umbruch bringen.
+%% \AtBeginDocument, weil die Groessenbefehle die Werte sonst zuruecksetzen.
+\AtBeginDocument{%
+  \setlength{\abovedisplayskip}{6pt plus 2pt minus 2pt}%
+  \setlength{\belowdisplayskip}{6pt plus 2pt minus 2pt}%
+  \setlength{\abovedisplayshortskip}{0pt plus 2pt}%
+  \setlength{\belowdisplayshortskip}{10pt plus 2pt minus 2pt}%
+}
+
+%% Echte Leerzeichen in die PDF-Ausgabe schreiben. pdfTeX setzt Wortabstaende
+%% sonst allein ueber Positionierung (negative Kerning-Werte im TJ-Array); wer
+%% Text aus dem PDF kopiert, erhaelt ihn dann je nach Betrachter ohne Leer-
+%% zeichen. Der Satz aendert sich dadurch nicht, nur die Extrahierbarkeit.
+%% Der Befehl ist pdfTeX-spezifisch; unter LuaLaTeX oder XeLaTeX entfaellt er.
+\ifdefined\pdfinterwordspaceon \pdfinterwordspaceon \fi
+
+%% Bedingter Seitenumbruch: bricht nur, wenn am Seitenende zu wenig Platz
+%% bleibt, statt wie \newpage immer. Ersetzt die vormals festen Umbrueche vor
+%% Ueberschriften, die mit dem groesseren Absatzabstand je eine Seite kosteten.
+\usepackage{needspace}
+
+%% Eine Ueberschrift, unter der nur noch zwei bis drei Zeilen auf die Seite
+%% passen, wird auf die naechste Seite geschoben. Die Alternative -- ein
+%% angefangener Abschnitt am Seitenfuss -- liest sich schlechter als der frei
+%% bleibende Rest. Gilt automatisch fuer alle Gliederungsebenen unterhalb des
+%% Kapitels; \chapter beginnt ohnehin eine neue Seite.
+%% Die Werte sind ausgemessen, nicht geschaetzt: Ein Durchlauf ueber 4 bis 7
+%% Zeilen ergab bei 5/4.5/4 zugleich die wenigsten angeschnittenen Ueberschriften
+%% und die wenigsten Seiten, die vorzeitig enden. Hoehere Werte verschieben nur
+%% das eine Problem in das andere.
+\pretocmd{\section}{\par\needspace{5\baselineskip}}{}{}
+\pretocmd{\subsection}{\par\needspace{4.5\baselineskip}}{}{}
+\pretocmd{\subsubsection}{\par\needspace{4\baselineskip}}{}{}
+
+%% Float-Platzierung. Der Standard schiebt Gleitobjekte frueh auf eigene Seiten
+%% und zentriert sie dort vertikal, was Tabellen mit grossen Leerflaechen
+%% darueber und darunter erzeugt. Die Floats werden deshalb oben ausgerichtet,
+%% und LaTeX darf mehr Seitenanteil fuer sie verwenden, bevor es eine eigene
+%% Float-Seite anlegt.
+\makeatletter
+\setlength{\@fptop}{0pt}
+\setlength{\@fpsep}{18pt plus 1fil}
+\setlength{\@fpbot}{0pt plus 1fil}
+\makeatother
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.70}
+\renewcommand{\textfraction}{0.12}
+\renewcommand{\floatpagefraction}{0.72}
+
+%% Absatzabstand. Setzt Absaetze sichtbar voneinander ab, ohne die Einrueckung
+%% aufzugeben. Bewusst dehnbar: Der plus-Anteil gibt TeX Spielraum, den Rest
+%% einer Seite auf die Absatzabstaende zu verteilen, statt ihn unten anzuhaengen.
+%% Der Umbruch wird dadurch eher besser als schlechter.
+\setlength{\parskip}{0.45\baselineskip plus 0.25\baselineskip minus 0.1\baselineskip}
+%% \parskip wirkt sonst auch zwischen Listenpunkten und blaeht Aufzaehlungen auf.
+\setlist{parsep=0pt, topsep=0.3\baselineskip, partopsep=0pt}
+
+%% Bibliography (using BibTeX instead of BibLaTeX for compatibility)
+% Note: BibLaTeX would be: \usepackage[backend=biber,style=numeric]{biblatex}
+% We use classic BibTeX for broader TeX Live compatibility
+
+%% Landscape support for appendix tables
+\usepackage{pdflscape}
+
+%% Geometry for temporary page layout changes
+\usepackage{geometry}
+
+%% Letzte Reserve beim Zeilenumbruch: erlaubt TeX zusaetzliche Dehnung,
+%% statt eine Zeile ueber den Satzspiegel hinauslaufen zu lassen.
+\setlength{\emergencystretch}{1.5em}
+
+%% Hyperlinks (last!)
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=blue,
+    urlcolor=blue,
+    pdftitle={Long-Context-Effizienz durch KV-Cache-Quantisierung bei Large Language Models},
+    pdfauthor={Lennart Behr},
+    pdfsubject={Masterarbeit, Studiengang Medieninformatik}
+}
+
+%% Logos & assets from provided template folder
+\graphicspath{{template/}}
+
+%% Metadaten für Titelseite (bhtThesis)
+\version{1.0}
+\datum{5.~Oktober 2026}
+\fachbereich{VI -- Informatik und Medien}
+\studiengang{Medieninformatik}
+\thesistyp{Masterarbeit}
+\autor{Lennart Behr}
+\titel{Long-Context-Effizienz durch KV-Cache-Quantisierung}
+\untertitel{bei Large Language Models}
+\renewcommand{\theabschluss}{Master of Science (M.Sc.)}
+%% Tabular statt \\-Umbruch: beide Zeilen buendig linksbuendig, unabhaengig
+%% davon, wie die Vorlage das Feld einbettet.
+\betreuerFeld{\begin{tabular}[b]{@{}l@{}}\textbf{Betreuer:} Prof.~Dr.~Edlich\\ \textbf{Zweitgutachter:} Prof.~Dr.~Edzard Höfig\end{tabular}}
+
+%% Custom commands
+\newcommand{\fp}{\text{FP16}}
+\newcommand{\inteight}{\text{INT8}}
+\newcommand{\intfour}{\text{INT4}}
+\newcommand{\inttwo}{\text{INT2}}
+
+%% Dokumentstart
+\begin{document}
+
+%% Front Matter
+\frontmatter
+\pagestyle{fancy}
+
+%% Ensure chapter start pages also have headers (override 'plain' style)
+\fancypagestyle{plain}{%
+    \fancyhf{}
+    \fancyhead[LE,RO]{\thepage}
+    \renewcommand{\headrulewidth}{0.4pt}
+}
+
+%% Titelseite im BHT-Design
+\maketitle
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% Vorbemerkung (oeffentliche Fassung). Die Eigenstaendigkeitserklaerung mit
+%% Unterschrift und die KI-Erklaerung gehoeren zur Abgabefassung, nicht hierher.
+\chapter*{Vorbemerkung}
+\addcontentsline{toc}{chapter}{Vorbemerkung}
+\markboth{\MakeUppercase{Vorbemerkung}}{\MakeUppercase{Vorbemerkung}}
+
+Die Forschungsfrage dieser Arbeit geht auf zwei eigene, unveröffentlichte Studienarbeiten zurück, die im Text als solche zitiert sind. Die Vorarbeit~\cite{behr2026kvquant} untersuchte KV-Cache-Quantisierung an vier Modellen bei Kontextlängen bis 4096~Tokens und widerlegte dort die Ausgangshypothese, das GQA-Verhältnis bestimme die Quantisierungstoleranz. Die Arbeit~\cite{behr2026backends} verglich Attention-Backends und dokumentierte dabei, dass SageAttention die Sliding-Window-Maske von Mistral-7B still ignoriert. Beide Befunde sind an den betreffenden Stellen als Vorarbeit ausgewiesen und werden hier nicht als eigener Beitrag beansprucht.
+
+Die begleitende Profiling-Suite ist aus der Codebasis von~\cite{behr2026kvquant} hervorgegangen und wurde für die vorliegende Arbeit erweitert, insbesondere um die Verteilungsanalyse, die Kernel-Verifikation, das überarbeitete Messprotokoll sowie die Experimente zu Rotation, getrennter Quantisierung und layer-weiser Auswahl. Sämtliche in dieser Arbeit berichteten Messwerte wurden mit dem überarbeiteten Protokoll neu erhoben; Ergebnisse der Vorarbeiten werden nicht übernommen.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% Abstract / Zusammenfassung
+%% Die beiden Abstracts sind lange Fliesstextseiten. Der uebliche
+%% Kapitelvorlauf draengt ihren Schluss auf eine sonst leere Folgeseite,
+%% deshalb hier ein knapperer Vorlauf. Gilt nur bis \endgroup.
+\begingroup
+\makeatletter
+\patchcmd{\@makeschapterhead}{\vskip 20\p@}{\vskip 6\p@}{}{}
+\makeatother
+%% Beide Abstracts sind randvolle Einzelseiten: Der Absatzabstand ist hier
+%% gegenüber dem Dokumentwert leicht gestrafft, damit der Schluss nicht auf
+%% eine sonst leere Folgeseite rutscht. Gilt nur bis \endgroup.
+\setlength{\parskip}{0.3\baselineskip plus 0.15\baselineskip minus 0.1\baselineskip}
+
+\chapter*{Zusammenfassung}
+\addcontentsline{toc}{chapter}{Zusammenfassung}
+\enlargethispage*{\baselineskip}
+
+Large Language Models (LLMs) erfordern für lange Kontexte erheblichen Grafikspeicher (VRAM), weil der Key-Value-Cache (KV-Cache) des Attention-Mechanismus linear mit der Kontextlänge wächst. Diese Arbeit untersucht, wie weit sich dieser Cache auf INT8, INT4 und INT2 quantisieren lässt und woran sich vorhersagen lässt, welches Modell das verträgt.
+
+Evaluiert werden fünf Modelle unterschiedlicher Architektur (Gemma-4-E4B, Mistral-7B, Yi-1.5-9B, Qwen2-7B, Qwen3-8B) über Kontextlängen von 4k bis 32k~Tokens auf einer RTX~5090 (Blackwell). Quantisiert wird allein ihr KV-Cache, symmetrisch (HQQ) und asymmetrisch (KIVI), die Gewichte bleiben in FP16. Gemessen werden KV-Cache-Größe, VRAM-Peak, Perplexität (WikiText-2), Needle-in-a-Haystack-Retrieval sowie Prefill- und Decode-Durchsatz.
+
+\textbf{Haupterkenntnis:} Die Quantisierungstoleranz eines Modells lässt sich anhand der Kurtosis seiner Key-Tensor-Verteilungen vorhersagen (Spearman $\rho = 0.76$). Alle geprüften architekturellen Kennzahlen bleiben mit $|\rho| \leq 0.49$ dahinter, auch das GQA-Verhältnis. Gemma-4-E4B ($\bar{\kappa} = 0.92$, nahezu normalverteilte Keys) toleriert selbst INT2 mit $|\Delta\text{PPL}| < 0.2$; Qwen2-7B ($\bar{\kappa} = 19.57$) versagt bereits bei INT4 vollständig, Qwen3-8B trotz höherer Kurtosis erst bei INT2. Die Ausnahme geht auf den Bias der Key-Projektion in Layer~0 von Qwen2-7B zurück: Ohne seine großen Einträge sinkt der INT4-Schaden von über 3000 auf $1.42$. INT8 bleibt über alle fünf Modelle praktisch verlustfrei ($|\Delta\text{PPL}| < 0.005$), bei unveränderten Retrieval-Trefferzahlen. KIVI senkt den INT2-Schaden bei Qwen3-8B um 98\,\%, verschlechtert robuste Modelle jedoch. Außerhalb gemeinsamer Zusammenbrüche fallen beide Metriken beidseitig auseinander: Qwen3-8B behält bei INT2 alle 20 Treffer bei sechsfacher Perplexität, Yi-1.5-9B verliert Treffer bei nahezu unveränderter Perplexität.
+
+Ergänzende Experimente grenzen ein, was die Kurtosis misst. Eine Hadamard-Rotation der Keys senkt die Excess-Kurtosis bei Qwen3-8B von $23.01$ auf $-0.27$, ohne die Attention-Scores zu verändern. Der INT2-Schaden sinkt dabei nur von $\Delta\text{PPL} = 43.70$ auf $33.10$, während ein Wechsel der Quantisierungsachse den Schaden auf $0.81$ senkt. Ausschlaggebend ist nicht die Verteilungsform, sondern welche Werte sich einen Skalierungsfaktor teilen: Die Kurtosis misst das Symptom, nicht den Hebel. Als Auswahlkriterium trägt sie dennoch bis auf die Layer-Ebene: Quantisiert man bei Qwen3-8B nur die 18 kurtosisärmsten von 36~Layern, sinkt der Speicherbedarf des KV-Caches auf 58\,\% bei $\Delta\text{PPL} = 0.49$ statt $43.70$.
+
+Praktisch verschiebt die Quantisierung vor allem die Speichergrenze: Bei 32k~Tokens senkt INT8 den VRAM-Peak um bis zu 4.2\,GB ohne Qualitätsverlust. Dieser Spielraum macht vier der fünf Modelle erst auf 24-GB-Karten lauffähig oder trägt längere Kontexte und mehr parallele Sequenzen. Der Cache selbst stellt höchstens 16\,\% des Peaks. Weil die Implementierung ihn beim Wachsen doppelt vorhält, wirkt seine Verkleinerung doppelt so stark und bleibt an sie gebunden. Durchsatz gewinnt die Quantisierung nicht: Bei 32k~Tokens steigt die Prefill-Latenz um 10 bis 40\,\%, die Zeit je erzeugtem Token um bis zu 162\,\%.
+
+Daraus folgen kurtosis-gestützte Deployment-Empfehlungen: Statt alle Bitbreiten zu erproben, genügen eine Kalibrationsmessung und eine Bestätigung, im leptokurtischen Bereich zusätzlich ein Test am Zieldatensatz. Dazu kommt eine reproduzierbare Profiling-Werkzeugkette.
+
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+\enlargethispage*{\baselineskip}
+
+Large Language Models (LLMs) require substantial GPU memory (VRAM) for long contexts, because the Key-Value cache (KV cache) of the attention mechanism grows linearly with context length. This thesis systematically investigates how far this cache can be quantized to INT8, INT4, and INT2, and what predicts which models tolerate it.
+
+We evaluate five models of differing architecture (Gemma-4-E4B, Mistral-7B, Yi-1.5-9B, Qwen2-7B, and Qwen3-8B) across context lengths from 4k to 32k tokens on an RTX~5090 (Blackwell). Only the KV cache is quantized, symmetrically (HQQ) and asymmetrically (KIVI), while the weights stay in FP16. Measurements cover KV cache size, peak VRAM, perplexity (WikiText-2), needle-in-a-haystack retrieval, and prefill/decode throughput.
+
+\textbf{Key finding:} A model's quantization tolerance can be predicted from the kurtosis of its key tensor distributions (Spearman $\rho = 0.76$). Every architectural metric examined trails it at $|\rho| \leq 0.49$, the GQA ratio included. Gemma-4-E4B ($\bar{\kappa} = 0.92$, near-Gaussian keys) tolerates even INT2 at $|\Delta\text{PPL}| < 0.2$; Qwen2-7B ($\bar{\kappa} = 19.57$) fails completely already at INT4, while Qwen3-8B, despite higher kurtosis, only fails at INT2. The exception traces back to the key-projection bias in Qwen2-7B's layer~0: without its large entries, the INT4 damage drops from over 3000 to $1.42$. INT8 remains practically lossless across all five models ($|\Delta\text{PPL}| < 0.005$), with unchanged retrieval hit counts. Asymmetric KIVI quantization reduces the INT2 damage for Qwen3-8B by 98\,\%, but degrades robust models. Outside the cases where both collapse together, perplexity and retrieval diverge in both directions: Qwen3-8B retains all 20 hits at INT2 although its perplexity rises sixfold, while Yi-1.5-9B loses hits at near-unchanged perplexity.
+
+Additional experiments narrow down what the kurtosis actually measures. A Hadamard rotation of the keys lowers the excess kurtosis for Qwen3-8B from $23.01$ to $-0.27$ without altering the attention scores, yet the INT2 damage drops only from $\Delta\text{PPL} = 43.70$ to $33.10$, while changing the quantization axis lowers the damage to $0.81$. What matters is therefore not the shape of the distribution, but which values share a scaling factor: the kurtosis measures the symptom, but does not identify the lever. As a selection criterion it nevertheless carries down to the layer level. Quantizing only the 18 lowest-kurtosis of Qwen3-8B's 36~layers shrinks the cache's memory footprint to 58\,\% at an increase of $\Delta\text{PPL} = 0.49$ instead of $43.70$.
+
+In practice, quantization mainly shifts the memory boundary: at 32k tokens INT8 lowers peak VRAM by up to 4.2\,GB at unchanged quality, which first makes four of the five models runnable on 24\,GB cards. The same headroom equally buys longer contexts or more concurrent sequences. The cache itself accounts for at most 16\,\% of that peak. Because the implementation used holds it twice while it grows, shrinking it has roughly twice the expected effect, so the saving quoted is tied to that implementation. Throughput, by contrast, is not gained: at 32k tokens prefill latency rises by 10 to 40\,\% and the time per generated token by up to 162\,\%.
+
+This work provides kurtosis-based deployment recommendations that shorten the search from testing every bit width to one calibration measurement plus a confirmation. In the leptokurtic range, testing on the target dataset remains necessary. It also releases a reproducible profiling toolchain.
+
+\endgroup
+
+%% Table of Contents
+\tableofcontents
+
+%% List of Figures & Tables
+\listoffigures
+\listoftables
+
+%% Abbreviations (Abkürzungsverzeichnis)
+\input{chapters/abbreviations.tex}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% Main Matter
+\mainmatter
+
+%% Chapters
+\input{chapters/01_einleitung.tex}
+\input{chapters/02_related_work.tex}
+\input{chapters/03_methodik.tex}
+\input{chapters/04_results.tex}
+\input{chapters/05_diskussion.tex}
+\input{chapters/06_conclusion.tex}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% Back Matter
+\backmatter
+
+%% Bibliography (BibTeX)
+\bibliographystyle{plain}
+\bibliography{references}
+
+%% Appendix
+%% \backmatter oben hat @mainmatter zurückgesetzt; ohne die folgende Zeile
+%% zählt \chapter den Kapitelzähler nicht hoch, der Anhang bleibt unnummeriert
+%% (Abschnitte ".1", Tabellen "1", \ref{app:measurements} zeigt auf 6.3).
+\makeatletter\@mainmattertrue\makeatother
+\appendix
+\input{chapters/appendix_a.tex}
+
+\end{document}
