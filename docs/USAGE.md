@@ -1,0 +1,149 @@
+# Usage: profiling suite, backends, benchmarks
+
+Details moved out of the front-page README. Content unchanged.
+
+## Repository Structure
+
+```
+.
+├── scripts/
+│   ├── profiler_suite.py           # Main CLI: profiling + benchmarks (PPL, Needle)
+│   ├── benchmarks/
+│   │   ├── needle_haystack.py      # Needle-in-a-Haystack (RULER-style echo-prompt)
+│   │   └── perplexity.py           # WikiText-2 / PG-19 sliding-window PPL
+│   ├── core/
+│   │   ├── model_loader.py         # HF model loading with KV-quant config
+│   │   ├── kv_cache.py             # Cache patching, size measurement, timings
+│   │   ├── vram_profiler.py        # CUDA peak memory tracking
+│   │   └── metrics.py              # Prefill latency, decode throughput
+│   ├── aggregate_results.py        # Combine JSON results
+│   ├── analyze_delta_ppl.py        # PPL degradation analysis
+│   └── generate_*.py               # Table/figure generation
+├── results/
+│   ├── raw/                        # JSON measurement files
+│   │   └── long_context/           # MA phase: 4k–32k context runs
+│   ├── figures/                    # Generated plots (PDF)
+│   ├── tables/                     # LaTeX tables
+│   └── qwen4_probe/                # Side study Qwen4 vs Qwen3.8 (README, figures, raw data)
+├── requirements.txt
+├── environment.yml
+└── README.md
+```
+
+---
+
+## Quick Start
+
+### 1. Setup Environment
+
+```bash
+conda env create -f environment.yml
+conda activate kv-quant
+# or
+pip install -r requirements.txt
+```
+
+### 2. Run Profiling
+
+```bash
+# Full profiling + benchmarks for one model
+python scripts/profiler_suite.py \
+  --model mistralai/Mistral-7B-v0.1 \
+  --attn-backend sdpa \
+  --kv-quant none int8-hqq int4-hqq int2-hqq int2-hqq-kivi \
+  --context-lengths 4096 8192 16384 32768 \
+  --benchmarks ppl needle \
+  --output-dir results/raw/long_context/ \
+  --seed 42
+
+# Minimal: profile one model, FP16 only
+python scripts/profiler_suite.py --model gpt2 --context-lengths 128 256
+```
+
+**Output:** One JSON per (backend × kv-quant) combination containing:
+- Measurements per context length (prefill, decode, VRAM, KV size, power)
+- Perplexity (reference + quantized + delta)
+- Needle-in-a-Haystack trials (per depth × context length)
+
+### Power Measurement
+
+GPU power sampling via NVML is **enabled by default** on CUDA devices. A background thread samples `nvmlDeviceGetPowerUsage()` at 20 Hz during decode — the overhead is negligible (<0.1% CPU, no GPU impact).
+
+Output fields per context length:
+- `avg_power_watts` — mean GPU power draw during decode (Watts)
+- `energy_mj_per_token` — energy per generated token (millijoules)
+
+To disable (e.g. on systems without NVML): `--no-measure-power`
+
+### 3. Patch Benchmarks (re-run without re-profiling)
+
+If a benchmark needs to be re-run (e.g. after fixing the needle prompt), patch existing result files without repeating expensive profiling:
+
+```bash
+# Re-run needle on all Mistral results
+python scripts/profiler_suite.py \
+  --model mistralai/Mistral-7B-v0.1 \
+  --patch results/raw/long_context/mistral_7b_*.json \
+  --benchmarks needle
+
+# Re-run PPL on a specific file, no backup
+python scripts/profiler_suite.py \
+  --model mistralai/Mistral-7B-v0.1 \
+  --patch results/raw/long_context/mistral_7b_v0.1_sdpa_fp16_20260502_152932.json \
+  --benchmarks ppl --no-backup
+```
+
+### 4. Analyze Results
+
+```bash
+python scripts/aggregate_results.py
+python scripts/analyze_delta_ppl.py
+```
+
+---
+
+## Quantization Backend
+
+We use **HQQ (Half-Quadratic Quantization)** via HuggingFace Transformers:
+
+| Config | Bits | Group Size | Axis | Mode |
+|--------|------|-----------|------|------|
+| `int8-hqq` | 8 | 64 | 0 | Symmetric |
+| `int4-hqq` | 4 | 64 | 0 | Symmetric |
+| `int2-hqq` | 2 | 16 | 0 | Symmetric |
+| `int2-hqq-kivi` | 2 | 16 | Keys: 0, Values: 1 | Asymmetric (KIVI) |
+
+**Residual Length**: 128 tokens (last 128 KV entries remain in FP16).
+
+---
+
+## Needle-in-a-Haystack Benchmark
+
+Tests whether KV-cache quantization destroys long-range retrieval ability.
+
+- **Format**: Completion/echo-prompt (RULER-style, base-model friendly)
+- **Needle**: `"The special magic number for this experiment is 7492."`
+- **Prompt**: `"The special magic number for this experiment is"` (model completes)
+- **Scoring**: Case-insensitive string match (`"7492" in output`)
+- **Reference**: Hsieh et al. (2024), "RULER", COLM 2024
+
+---
+
+## CLI Reference (`profiler_suite.py`)
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--model` | *(required)* | HuggingFace model ID or local path |
+| `--attn-backend` | `sdpa` | Attention backend(s): `sdpa`, `eager`, `sage` |
+| `--kv-quant` | `none` | Quant config(s): `none`, `int8-hqq`, `int4-hqq`, `int2-hqq`, `int2-hqq-kivi` |
+| `--context-lengths` | `512 1024 4096` | Context lengths to profile |
+| `--benchmarks` | *(none)* | Benchmarks to run: `ppl`, `needle` |
+| `--warmup-runs` | `2` | Warmup iterations before measuring |
+| `--measure-runs` | `5` | Timed measurement iterations |
+| `--decode-tokens` | `128` | Tokens to generate for decode throughput |
+| `--no-measure-power` | `false` | Disable GPU power sampling |
+| `--residual-length` | `128` | FP16 residual buffer length (KIVI) |
+| `--output-dir` | `results/raw/` | Output directory for JSON files |
+| `--summary-file` | *(none)* | Compact summary JSON path |
+| `--patch` | *(none)* | Patch existing JSON(s) with new benchmarks |
+| `--seed` | `42` | Random seed for reproducibility |

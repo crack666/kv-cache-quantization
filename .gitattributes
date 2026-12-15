@@ -32,7 +32,3 @@
 *.exe binary
 *.dll binary
 *.age binary
-
-# make laeuft in WSL; CRLF in Rezeptzeilen haengt ein CR an jeden Befehl
-Makefile text eol=lf
-*.mk     text eol=lf
