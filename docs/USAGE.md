@@ -96,9 +96,15 @@ python scripts/profiler_suite.py \
 ### 4. Analyze Results
 
 ```bash
-python scripts/aggregate_results.py
-python scripts/analyze_delta_ppl.py
+python scripts/aggregate_long_context.py      # CSV + LaTeX table into results/tables/
+python scripts/statistical_tests.py           # Spearman, Mann-Whitney, sign test
+python scripts/generate_thesis_plots.py       # figures into results/figures/thesis/
+python scripts/verify_thesis_numbers.py       # thesis tables vs. raw JSONs, expects 0 deviations
+python scripts/verify_derived_numbers.py      # derived numbers in the text vs. CSV
 ```
+
+The older `aggregate_results.py` and `analyze_delta_ppl.py` live in `scripts/legacy/analysis/`.
+(Until 18.12.2026 this section pointed to them under `scripts/`, where they no longer exist.)
 
 ---
 
