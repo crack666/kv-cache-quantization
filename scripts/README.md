@@ -1,15 +1,20 @@
 # KV-Cache Quantization Scripts - Usage Guide
 
-## Übersicht
+> **Hinweis (18.12.2026):** Diese Anleitung beschreibt die frühe Pipeline der Phase A. Ihre
+> Skripte liegen inzwischen unter `scripts/legacy/` bzw. `scripts/legacy/analysis/`, nicht mehr
+> direkt in `scripts/`. Die Messungen der Masterarbeit laufen über `profiler_suite.py`, ausgewertet
+> und geprüft mit `aggregate_long_context.py`, `statistical_tests.py`, `generate_thesis_plots.py`
+> und `verify_thesis_numbers.py`; Anleitung dazu in [`../docs/USAGE.md`](../docs/USAGE.md).
+> Bis 18.12.2026 stand hier, die Skripte der Tabelle lägen in diesem Verzeichnis.
 
-Dieses Verzeichnis enthält die Experiment-Skripte für die KV-Cache Quantisierung.
+## Übersicht (Phase A, Legacy)
 
 | Skript | Zweck |
 |--------|-------|
-| `quantize_kvcache_hf.py` | Hauptskript für Quantisierungsexperimente |
-| `aggregate_results.py` | Aggregiert und visualisiert Ergebnisse |
-| `run_experiments.py` | Orchestrator für Matrix-Experimente |
-| `profiler.py` | Basis-Profiler (deprecated, nutze `quantize_kvcache_hf.py`) |
+| `legacy/quantize_kvcache_hf.py` | Hauptskript für Quantisierungsexperimente |
+| `legacy/analysis/aggregate_results.py` | Aggregiert und visualisiert Ergebnisse |
+| `legacy/run_experiments.py` | Orchestrator für Matrix-Experimente |
+| `legacy/profiler.py` | Basis-Profiler (deprecated, nutze `quantize_kvcache_hf.py`) |
 
 ---
 

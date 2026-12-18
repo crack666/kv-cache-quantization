@@ -24,8 +24,8 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE / "results/raw/long_context_final"
 KV_DIST = BASE / "results/raw/kv_distributions_v2"
-CH4 = BASE.parent / "thesis/chapters/04_results.tex"
-CH5 = BASE.parent / "thesis/chapters/05_diskussion.tex"
+CH4 = BASE / "thesis/chapters/04_results.tex"
+CH5 = BASE / "thesis/chapters/05_diskussion.tex"
 
 MODEL_SHORT = {
     "gemma-4-E4B": "Gemma-4-E4B", "Mistral-7B-v0.1": "Mistral-7B",
