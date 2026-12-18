@@ -44,7 +44,8 @@ checkpoints/
 results/raw/*.json
 results/raw/*.csv
 results/*.csv
-!results/master_results.csv  # Master-CSV behalten
+# Master-CSV behalten (Kommentar in eigener Zeile: '#' mitten in der Zeile ist in .gitignore Teil des Musters)
+!results/master_results.csv
 *.log
 *.out
 # Rohdateien von lm-eval (Samples je Aufgabe, ~13 MB je Lauf); Kennzahlen und
@@ -83,8 +84,9 @@ Thumbs.db
 desktop.ini
 
 # Experiment-spezifisch
-wandb/  # Weights & Biases (falls genutzt)
-mlruns/ # MLflow
+# Weights & Biases, MLflow (falls genutzt)
+wandb/
+mlruns/
 *.sqlite
 
 # Temporary
