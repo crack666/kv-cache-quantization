@@ -14,8 +14,11 @@ pynvml>=11.5.0
 hqq>=0.2.0
 optimum-quanto>=0.0.16
 
-# Attention Backends
-sageattention>=2.2.0
+# Attention Backends (optional, nur für --attn-backend sage)
+# SageAttention 2.x gibt es nicht auf PyPI (dort endet es bei 1.0.6, gemessen 20.12.2026).
+# Bis dahin stand hier sageattention>=2.2.0, damit brach die ganze Installation ab.
+# Nach PyTorch von Hand:
+# pip install git+https://github.com/thu-ml/SageAttention.git --no-build-isolation
 
 # Benchmarks
 lm-eval>=0.4.8
@@ -53,5 +56,5 @@ flake8==6.1.0
 # tensorrt-llm==0.5.0
 
 # Note: Install PyTorch FIRST with CUDA support:
-# pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+# pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
 # Then install rest: pip install -r requirements.txt
