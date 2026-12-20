@@ -1,6 +1,6 @@
 # Arbeitspunkt qwen3.8-27b auf der RTX 5090
 
-**Stand:** 2026-08-27, 18:45 · **Branch:** `experiments/qwen3.8-27b-ollama`
+**Stand:** 2026-08-27, 18:45 · **Branch:** `experiments/qwen3.8-27b-ollama`, seit 24.09.2026 auf `main`
 **Nicht Teil der Masterarbeit** — interne Untersuchung zum produktiven Betrieb.
 
 **Leitfrage:** Welche Kombination aus Kontextlänge und KV-Quantisierung liefert das beste
@@ -350,6 +350,6 @@ auslesen und nachbilden.
 | `raw/` | 19 gültige Messläufe, von `validate_runs.py` geprüft |
 | `raw_superseded/` | UD-Läufe ohne Draft/Vision — Qualität und KV-Größen gültig, Decode und VRAM-Vergleich nicht |
 | `raw_mislabeled/` | Zellen mit falschem KV-Etikett aus dem Parallellauf — unbrauchbar |
-| `raw_vllm/` | vLLM-Läufe (noch leer) |
+| `raw_vllm/` | 3 vLLM-Läufe vom 27.08.2026 (bis 20.12.2026 stand hier „noch leer“) |
 | `budget_*.json`, `allocation_*.json` | Budget- und Allokationsmessungen |
 | `*.log` | Laufprotokolle |

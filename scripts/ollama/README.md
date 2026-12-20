@@ -1,7 +1,8 @@
 # Ollama/llama.cpp-Messpfad — Gewichts- und KV-Quantisierung
 
-**Diese Skripte gehören nicht zur Masterarbeit.** Sie liegen auf dem Branch
-`experiments/qwen3.8-27b-ollama` und dienen der internen Frage, welche
+**Diese Skripte gehören nicht zur Masterarbeit.** Sie liegen seit
+24.09.2026 auf `main` (bis 20.12.2026 stand hier noch der Branch
+`experiments/qwen3.8-27b-ollama`) und dienen der internen Frage, welche
 Kombination aus Gewichts- und KV-Cache-Quantisierung auf der RTX 5090 bei langem
 Kontext den besten Kompromiss liefert. Nichts davon fließt in die Arbeit ein.
 
