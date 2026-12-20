@@ -16,9 +16,12 @@ Details moved out of the front-page README. Content unchanged.
 │   │   ├── kv_cache.py             # Cache patching, size measurement, timings
 │   │   ├── vram_profiler.py        # CUDA peak memory tracking
 │   │   └── metrics.py              # Prefill latency, decode throughput
-│   ├── aggregate_results.py        # Combine JSON results
-│   ├── analyze_delta_ppl.py        # PPL degradation analysis
-│   └── generate_*.py               # Table/figure generation
+│   ├── aggregate_long_context.py   # Combine the long-context JSONs into tables
+│   ├── statistical_tests.py        # Spearman, Mann-Whitney, sign test
+│   ├── generate_*.py               # Table/figure generation
+│   ├── verify_*_numbers.py         # Check the thesis numbers against the raw data
+│   ├── ollama/, vllm/, agentik/    # Side studies, not part of the thesis
+│   └── legacy/                     # Early phase A pipeline
 ├── results/
 │   ├── raw/                        # JSON measurement files
 │   │   └── long_context/           # MA phase: 4k–32k context runs
@@ -42,6 +45,10 @@ conda activate kv-quant
 # or
 pip install -r requirements.txt
 ```
+
+The `sage` attention backend is optional and not on PyPI in version 2.x; install it by hand, see
+the comment in `requirements.txt`. (Until 20.12.2026 both files required `sageattention>=2.2.0`,
+and `environment.yml` a conda build of PyTorch that does not exist, so neither install resolved.)
 
 ### 2. Run Profiling
 
@@ -140,10 +147,10 @@ Tests whether KV-cache quantization destroys long-range retrieval ability.
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--model` | *(required)* | HuggingFace model ID or local path |
-| `--attn-backend` | `sdpa` | Attention backend(s): `sdpa`, `eager`, `sage` |
+| `--attn-backend` | `sdpa` | Attention backend(s): `sdpa`, `eager`, `flash_attention_2`, `sage` |
 | `--kv-quant` | `none` | Quant config(s): `none`, `int8-hqq`, `int4-hqq`, `int2-hqq`, `int2-hqq-kivi` |
-| `--context-lengths` | `512 1024 4096` | Context lengths to profile |
-| `--benchmarks` | *(none)* | Benchmarks to run: `ppl`, `needle` |
+| `--context-lengths` | `1024 4096 8192 16384` | Context lengths to profile |
+| `--benchmarks` | *(none)* | Benchmarks to run: `ppl`, `needle`, `mmlu`, `hellaswag` |
 | `--warmup-runs` | `2` | Warmup iterations before measuring |
 | `--measure-runs` | `5` | Timed measurement iterations |
 | `--decode-tokens` | `128` | Tokens to generate for decode throughput |

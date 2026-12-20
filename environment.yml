@@ -1,22 +1,21 @@
 name: kv-quant
 channels:
-  - pytorch
-  - nvidia
   - conda-forge
-  - defaults
 dependencies:
   - python=3.10
   - pip
-  - pytorch>=2.6.0
-  - pytorch-cuda=12.8
   - numpy>=1.24
   - pip:
+    # PyTorch per pip: Der conda-Kanal "pytorch" endet bei 2.5.1 und pytorch-cuda 12.4
+    # (gemessen 20.12.2026). Bis dahin stand hier pytorch>=2.6.0 mit pytorch-cuda=12.8.
+    - --extra-index-url https://download.pytorch.org/whl/cu128
+    - torch>=2.6.0
     - transformers>=4.50.0
     - accelerate>=0.30.0
     - pynvml>=11.5.0
     - hqq>=0.2.0
     - optimum-quanto>=0.0.16
-    - sageattention>=2.2.0
+    # sageattention (optional): siehe requirements.txt, nicht über PyPI installierbar
     - lm-eval>=0.4.8
     - datasets>=2.20.0
     - pandas>=2.1
