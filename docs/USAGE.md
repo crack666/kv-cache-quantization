@@ -24,7 +24,8 @@ Details moved out of the front-page README. Content unchanged.
 │   └── legacy/                     # Early phase A pipeline
 ├── results/
 │   ├── raw/                        # JSON measurement files
-│   │   └── long_context/           # MA phase: 4k–32k context runs
+│   │   ├── long_context_final/     # Thesis dataset: 4k–32k runs (MANIFEST)
+│   │   └── README.md               # Which directory is used for what
 │   ├── figures/                    # Generated plots (PDF)
 │   ├── tables/                     # LaTeX tables
 │   └── qwen4_probe/                # Side study Qwen4 vs Qwen3.8 (README, figures, raw data)
@@ -32,6 +33,10 @@ Details moved out of the front-page README. Content unchanged.
 ├── environment.yml
 └── README.md
 ```
+
+The thesis tables and figures read `results/raw/long_context_final/`; `results/raw/README.md` lists
+every raw directory. (Until 21.12.2026 the tree showed `raw/long_context/` as the 4k–32k thesis runs;
+that directory is the first run under the old protocol, measured 21.12.2026 against the scripts.)
 
 ---
 

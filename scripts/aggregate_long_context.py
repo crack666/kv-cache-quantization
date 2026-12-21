@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cross-model aggregation of Phase B long-context profiling results.
 
-Reads all individual combo JSONs from results/raw/long_context/ and produces:
+Reads all individual combo JSONs from results/raw/long_context_final/ and produces:
   1. A unified CSV (one row per model × kv_quant × context_length)
   2. A compact LaTeX-ready table (Δ-PPL comparison @ max context)
   3. Console summary

@@ -6,12 +6,12 @@ Produces two tables:
 1. profiling_table_all.tex  -- Full per-context profiling longtable (appendix)
 2. model_metrics_table.tex  -- Static model overview (architecture + kurtosis)
 
-Reads single-run JSONs from results/raw/long_context/ and kurtosis data
+Reads single-run JSONs from results/raw/long_context_final/ and kurtosis data
 from results/raw/kv_distributions_v2/.
 
 Usage:
     python generate_appendix_table.py
-    python generate_appendix_table.py --input-dir ../results/raw/long_context
+    python generate_appendix_table.py --input-dir ../results/raw/long_context_final
 """
 
 import json
