@@ -6,16 +6,17 @@ Produces two tables:
 1. profiling_table_all.tex  -- Full per-context profiling longtable (appendix)
 2. model_metrics_table.tex  -- Static model overview (architecture + kurtosis)
 
-Reads single-run JSONs from results/raw/long_context/ and kurtosis data
+Reads single-run JSONs from results/raw/long_context_final/ and kurtosis data
 from results/raw/kv_distributions_v2/.
 
 Usage:
     python generate_appendix_table.py
-    python generate_appendix_table.py --input-dir ../results/raw/long_context
+    python generate_appendix_table.py --input-dir ../results/raw/long_context_final
 """
 
 import json
 import argparse
+import sys
 from pathlib import Path
 from typing import List, Dict, Any
 
@@ -103,7 +104,7 @@ def load_single_run_jsons(results_dir: Path) -> List[Dict[str, Any]]:
         if "summary" in json_file.name:
             continue
         try:
-            with open(json_file, "r") as f:
+            with open(json_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 results.append(data)
         except (json.JSONDecodeError, IOError) as e:
@@ -119,7 +120,7 @@ def load_kurtosis_jsons(kurtosis_dir: Path) -> Dict[str, Dict[str, Any]]:
         return result
     for json_file in sorted(kurtosis_dir.glob("kv_dist_*.json")):
         try:
-            with open(json_file, "r") as f:
+            with open(json_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 model = data.get("model", "unknown")
                 result[model] = data.get("summary", {})
@@ -334,6 +335,9 @@ def generate_model_metrics_table(rows: List[Dict[str, Any]]) -> str:
 # ──────────────────────────────────────────────────────────────────────────────
 
 def main():
+    # Statusmeldungen enthalten ✅; unter Windows bricht print() sonst mit
+    # UnicodeEncodeError ab, sobald die Ausgabe umgeleitet wird (cp1252).
+    sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(
         description="Generate LaTeX appendix tables from profiling + kurtosis JSONs"
     )

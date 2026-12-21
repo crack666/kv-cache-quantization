@@ -24,7 +24,8 @@ Details moved out of the front-page README. Content unchanged.
 │   └── legacy/                     # Early phase A pipeline
 ├── results/
 │   ├── raw/                        # JSON measurement files
-│   │   └── long_context/           # MA phase: 4k–32k context runs
+│   │   ├── long_context_final/     # Thesis dataset: 4k–32k runs (MANIFEST)
+│   │   └── README.md               # Which directory is used for what
 │   ├── figures/                    # Generated plots (PDF)
 │   ├── tables/                     # LaTeX tables
 │   └── qwen4_probe/                # Side study Qwen4 vs Qwen3.8 (README, figures, raw data)
@@ -32,6 +33,10 @@ Details moved out of the front-page README. Content unchanged.
 ├── environment.yml
 └── README.md
 ```
+
+The thesis tables and figures read `results/raw/long_context_final/`; `results/raw/README.md` lists
+every raw directory. (Until 21.12.2026 the tree showed `raw/long_context/` as the 4k–32k thesis runs;
+that directory is the first run under the old protocol, measured 21.12.2026 against the scripts.)
 
 ---
 
@@ -106,12 +111,17 @@ python scripts/profiler_suite.py \
 python scripts/aggregate_long_context.py      # CSV + LaTeX table into results/tables/
 python scripts/statistical_tests.py           # Spearman, Mann-Whitney, sign test
 python scripts/generate_thesis_plots.py       # figures into results/figures/thesis/
+python scripts/pareto_analysis.py             # pareto_front.pdf/.png, budget table on stdout
 python scripts/verify_thesis_numbers.py       # thesis tables vs. raw JSONs, expects 0 deviations
 python scripts/verify_derived_numbers.py      # derived numbers in the text vs. CSV
 ```
 
 The older `aggregate_results.py` and `analyze_delta_ppl.py` live in `scripts/legacy/analysis/`.
 (Until 18.12.2026 this section pointed to them under `scripts/`, where they no longer exist.)
+
+`generate_thesis_plots.py` writes eight of the nine thesis figures; `pareto_front` comes from
+`pareto_analysis.py` (measured 21.12.2026 by running both). Until 21.12.2026 the README said
+`generate_thesis_plots.py` regenerates every thesis figure, and `pareto_analysis.py` was missing here.
 
 ---
 
