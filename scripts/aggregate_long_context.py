@@ -12,6 +12,7 @@ Usage:
 import argparse
 import csv
 import json
+import sys
 from pathlib import Path
 
 RESULTS_DIR = Path(__file__).resolve().parent.parent / "results" / "raw" / "long_context_final"
@@ -97,7 +98,7 @@ def write_csv(rows: list[dict], path: Path):
     if not rows:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", newline="") as f:
+    with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
@@ -231,11 +232,14 @@ def generate_latex_table(rows: list[dict], path: Path):
     ])
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines))
+    path.write_text("\n".join(lines), encoding="utf-8")
     print(f"LaTeX: {path}")
 
 
 def main():
+    # Die Konsolentabellen enthalten Δ, — und ⚠; unter Windows bricht print()
+    # sonst mit UnicodeEncodeError ab, sobald die Ausgabe umgeleitet wird (cp1252).
+    sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Aggregate Phase B long-context results")
     parser.add_argument("--results-dir", type=Path, default=RESULTS_DIR)
     parser.add_argument("--output-dir", type=Path, default=Path(__file__).resolve().parent.parent / "results" / "tables")
