@@ -1,8 +1,11 @@
 # KV-Cache Quantization for Long-Context LLMs
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25233918.svg)](https://doi.org/10.5281/zenodo.25233918)
+
 **Which models survive a 2-bit KV cache, and can you tell before you try?**
 Code and raw data of the master thesis *Long-Context-Effizienz durch KV-Cache-Quantisierung bei
 Large Language Models* (Lennart Behr, M.Sc. Medieninformatik, BHT Berlin, 2026).
+The thesis (in German, English abstract) is on Zenodo: [doi.org/10.5281/zenodo.25233918](https://doi.org/10.5281/zenodo.25233918).
 
 We quantize the key-value cache of five open LLMs to INT8, INT4 and INT2 and measure memory,
 latency, perplexity and needle-in-a-haystack retrieval up to 32k tokens on one RTX 5090.
@@ -74,7 +77,9 @@ not clearly smarter, faster only with thinking, hungrier for memory.
   title  = {Long-Context-Effizienz durch KV-Cache-Quantisierung bei Large Language Models},
   school = {Berliner Hochschule für Technik},
   year   = {2026},
-  type   = {Master's Thesis}
+  type   = {Master's Thesis},
+  doi    = {10.5281/zenodo.25233918},
+  url    = {https://doi.org/10.5281/zenodo.25233918}
 }
 ```
 

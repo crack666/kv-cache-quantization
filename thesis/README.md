@@ -3,7 +3,8 @@
 *Long-Context-Effizienz durch KV-Cache-Quantisierung bei Large Language Models*, Lennart Behr,
 BHT Berlin, 2026 (deutsch, mit englischem Abstract).
 
-- **PDF:** [`Behr_2026_KV-Cache-Quantisierung.pdf`](Behr_2026_KV-Cache-Quantisierung.pdf)
+- **PDF:** [`Behr_2026_KV-Cache-Quantisierung.pdf`](Behr_2026_KV-Cache-Quantisierung.pdf),
+  veröffentlicht unter [doi.org/10.5281/zenodo.25233918](https://doi.org/10.5281/zenodo.25233918)
 - **Quelle:** `main.tex`, `chapters/`, `references.bib`, `template/` (BHT-Vorlage). Die Abbildungen
   und Tabellen liegen in `../results/`.
 
@@ -17,14 +18,12 @@ bash thesis/build.sh          # main.pdf
 bash thesis/make_arxiv.sh     # arxiv-source.tar.gz, eigenständig, mit main.bbl
 ```
 
-## Veröffentlichen
+## Veröffentlicht
 
-**Zenodo** (Upload per Hand im Konto, Typ *Thesis*): PDF hochladen, Titel, Autor, Sprache
-Deutsch, Abstract aus dem englischen Abstract der Arbeit, Lizenz z. B. CC BY 4.0, Verknüpfung
-mit dem Repo als *is supplemented by* `https://github.com/crack666/kv-cache-quantization`.
+**Zenodo:** [doi.org/10.5281/zenodo.25233918](https://doi.org/10.5281/zenodo.25233918), Lizenz CC BY 4.0, mit dem Repo
+als *is supplemented by* verknüpft. Das ist die DOI dieser Fassung; sie steht auch in der README
+und in `CITATION.cff`. Lädt jemand eine neue Fassung hoch, vergibt Zenodo dafür eine eigene DOI,
+dann beide Stellen nachziehen.
 
-**arXiv** (Einreichung per Hand): Kategorie `cs.LG`, Zweitkategorie `cs.CL`; `arxiv-source.tar.gz`
-hochladen; als Autor ohne bisherige Einreichung braucht es ein Endorsement. Englisches Abstract
-als Metadaten-Abstract, Kommentar „Master's thesis, in German".
-
-Danach die DOI bzw. arXiv-ID in die README und in `CITATION.cff` eintragen.
+**arXiv:** keine Einreichung, so entschieden am 23.12.2026. (Bis dahin stand hier die Anleitung
+für Upload und Einreichung.) `make_arxiv.sh` bleibt als Weg zu einem eigenständigen Quellpaket.
