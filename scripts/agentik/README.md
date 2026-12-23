@@ -73,6 +73,11 @@ denen gerechnet wurde, stehen in `results/qwen4_probe/agentik/abbilder.txt`; mit
 `docker pull <zeile>` rechnet ein späterer Lauf, etwa mit einem dichten Qwen4, auf genau
 denselben.
 
+**Die 50 Abbilder nicht aufräumen** (110 GB, gemessen 23.12.2026): Sie bleiben liegen, bis der
+Vergleich mit einem dichten Qwen4 27B gelaufen ist, das am 23.12.2026 noch nicht erschienen war
+(Entscheidung des Menschen im Chat, 23.12.2026). Kein Container nutzt sie, `docker image prune -a`
+würde sie also mitnehmen.
+
 **Archiv:** Trajektorien, Logs und Bewertungslogs sind nicht in Git. Eine Kopie der Ordner
 `agentik` und `agentik_denken` liegt auf der NAS unter
 `\\192.168.178.172\software\AI\kv-cache-quantization\results\qwen4_probe\` (07.12.2026,
