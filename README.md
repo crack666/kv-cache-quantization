@@ -24,7 +24,8 @@ latency, perplexity and needle-in-a-haystack retrieval up to 32k tokens on one R
 - **INT4 and INT2 depend on the model.** Gemma-4-E4B (κ = 0.92) holds INT2 with |ΔPPL| < 0.2.
   Qwen2-7B (κ = 19.57) is destroyed already at INT4, because one key-projection bias in layer 0
   has huge entries; without them the INT4 damage falls from over 3000 to 1.42.
-- **KIVI helps where it hurts most**: −98 % INT2 damage on Qwen3-8B, but it makes robust models worse.
+- **KIVI helps where it hurts most**: −98 % INT2 damage on Qwen3-8B, but it makes Mistral-7B and
+  Yi-1.5-9B worse (0.14 → 0.37 and 0.21 → 0.87).
 - **It buys memory, not speed.** At 32k tokens INT8 saves up to 4.2 GB of VRAM peak, enough to put
   four of five models on a 24 GB card. Prefill gets 10–40 % slower, decode up to 162 % slower per token.
 

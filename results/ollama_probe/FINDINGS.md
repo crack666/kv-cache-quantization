@@ -99,8 +99,8 @@ Der **erste** Schritt weg von 128k ist doppelt so teuer wie alle folgenden. Desh
 die Zwischenstufen wenig: 160k kostet 11,5 % für 25 % mehr Fenster, 256k kostet 30 % für
 100 %. Wer den ersten Schritt zahlt, sollte durchgehen.
 
-Prefill-Zeit für ein volles Fenster: 87 s bei 131k, 125 s bei 164k, 177 s bei 197k,
-276 s bei 262k. Das fällt nur bei Cache-Miss an — bei OpenClaw also an Sessionstart und
+Prefill-Zeit für ein volles Fenster: 86 s bei 131k, 125 s bei 164k, 176 s bei 197k,
+277 s bei 262k (`prefill_ms`; bis 23.12.2026 stand hier 87, 125, 177 und 276 s). Das fällt nur bei Cache-Miss an — bei OpenClaw also an Sessionstart und
 nach jedem Compact, nicht pro Zug.
 
 ---
