@@ -62,9 +62,12 @@ def main() -> int:
     print("=" * 68)
     baseline = vram_used_mib()
     result["desktop_baseline_mib"] = baseline
-    result["gpu_processes"] = gpu_processes()
+    processes = gpu_processes()
+    # Ins JSON nur die Anzahl: Es landet im oeffentlichen Repo, die Namen verraten die
+    # Programme des Rechners. Auf der Konsole stehen sie weiterhin.
+    result["gpu_process_count"] = len(processes)
     print(f"  belegt: {baseline:.0f} MiB")
-    for line in result["gpu_processes"]:
+    for line in processes:
         print(f"    {line}")
 
     print()
