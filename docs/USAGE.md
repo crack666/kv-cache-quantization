@@ -129,12 +129,16 @@ The older `aggregate_results.py` and `analyze_delta_ppl.py` live in `scripts/leg
 
 We use **HQQ (Half-Quadratic Quantization)** via HuggingFace Transformers:
 
-| Config | Bits | Group Size | Axis | Mode |
+| Config | Bits | Group Size | `axis` | Mode |
 |--------|------|-----------|------|------|
-| `int8-hqq` | 8 | 64 | 0 | Symmetric |
-| `int4-hqq` | 4 | 64 | 0 | Symmetric |
-| `int2-hqq` | 2 | 16 | 0 | Symmetric |
-| `int2-hqq-kivi` | 2 | 16 | Keys: 0, Values: 1 | Asymmetric (KIVI) |
+| `int8-hqq` | 8 | 64 | 1 (per token) | same axis for keys and values |
+| `int4-hqq` | 4 | 64 | 1 (per token) | same axis for keys and values |
+| `int2-hqq` | 2 | 64 | 1 (per token) | same axis for keys and values |
+| `int2-hqq-kivi` | 2 | 64 | Keys: 0 (per channel), Values: 1 | split axes (KIVI) |
+
+(Until 23.12.2026 this table said axis 0 for the three HQQ configs and group size 16 for INT2. The raw
+files in `long_context_final/` record `axis_key: 1`, and the thesis, section on the configurations,
+uses group size 64 throughout.)
 
 **Residual Length**: 128 tokens (last 128 KV entries remain in FP16).
 
