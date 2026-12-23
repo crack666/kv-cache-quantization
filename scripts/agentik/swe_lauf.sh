@@ -38,9 +38,10 @@
 # GPU-Tor wie in scripts/ollama/nacht_qwen4.sh: vor jeder Aufgabe pruefen, im Lauf jede
 # Minute ohne GPU-Auslastung. Schliesst es, wird die Aufgabe abgebrochen (nur sie geht
 # verloren), die Bench-Instanz gestoppt und die Aufgabe nach dem Oeffnen wiederholt.
-# Produktions-Ollama ist waehrend des Laufs aus und kommt bei Ende, Pause oder Abbruch des
-# Skripts zurueck (trap). Nur taskkill /F umgeht den trap; dann von Hand:
-#   docker compose -f ../ollama/compose.bench.yml down; docker start ollama-container
+# Die Produktion (llama-server, bis 23.12.2026 ollama-container) gibt waehrend des Laufs den
+# VRAM frei; lief ollama-container, kommt er bei Ende, Pause oder Abbruch des Skripts zurueck
+# (trap, ../ollama/produktion.sh). Nur taskkill /F umgeht den trap; dann von Hand:
+#   docker compose -f ../ollama/compose.bench.yml down
 #   powershell -NoProfile -File D:/ai/CrackAgent/gpu-tor.ps1 freigeben -Von claude-qwen4-agentik
 #
 # Start ohne Fenster per WMI wie in scripts/ollama/README.md, Argument anhaengen.
@@ -96,6 +97,7 @@ fi
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 tor_offen() { "${TOR[@]}" pruefen -Von "$VON" >/dev/null 2>&1; }
 tor_offen_im_lauf() { "${TOR[@]}" pruefen -Von "$VON" -GpuQuelle keine >/dev/null 2>&1; }
+. ../ollama/produktion.sh   # produktion_aus, produktion_an
 images() { docker system df --format '{{.Type}} {{.Size}}' 2>/dev/null | head -1; }
 frei_gb() { df -BG /d | awk 'NR == 2 {print $4 + 0}'; }
 pausiert() { [ -f "$PAUSE" ]; }
@@ -207,9 +209,7 @@ bewerten() {
 
 aufraeumen() {
     docker compose -f "$BENCH" down >>"$LOG" 2>&1
-    docker start ollama-container >>"$LOG" 2>&1
-    for _ in $(seq 1 60); do curl -s -m 3 http://127.0.0.1:11434/api/version >/dev/null && break; sleep 2; done
-    log "Produktions-Ollama zurueck: $(docker exec ollama-container ollama list 2>/dev/null | tail -n +2 | wc -l) Modelle"
+    produktion_an
     "${TOR[@]}" freigeben -Von "$VON" >>"$LOG" 2>&1
 }
 
@@ -224,7 +224,7 @@ mapfile -t IDS < <(head -n "$N" "$INST" | tr -d '\r')
 log "Lauf $LAUF, $MODUS Denken: ${#IDS[@]} Aufgaben, Bloecke zu $BLOCK, Schrittgrenze $GRENZE, Stand: $(python status.py --stand "$OUT" | tr '\n' ' ')"
 "${TOR[@]}" reservieren -Von "$VON" -Grund "Agentik-Test Qwen4 vs Qwen3.8, $MODUS Denken (ai-stack#206)" -Minuten "$MINUTEN" >>"$LOG" 2>&1
 trap aufraeumen EXIT
-docker stop ollama-container >>"$LOG" 2>&1 && log "Produktions-Ollama gestoppt"
+produktion_aus
 bench_an || exit 1
 tags_anlegen
 for ((i = 0; i < ${#IDS[@]}; i += BLOCK)); do

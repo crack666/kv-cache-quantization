@@ -68,6 +68,15 @@ auf der Platte liegen.
 `run_matrix.sh` bricht ab, wenn `ollama-container` noch läuft — beide Instanzen
 gleichzeitig würden sich die 32 GB VRAM teilen und die Messung wertlos machen.
 
+**Stand 23.12.2026 (gemessen per `docker ps -a`):** Die Produktion läuft auf llama-server (Port 8095,
+ai-stack#278), `ollama-container` ist gestoppt und nur noch der Rückweg. Vor einer Messung müssen
+deshalb die Modelle von llama-server aus dem VRAM: `POST http://127.0.0.1:8095/models/unload` mit
+`{"model": "<id>"}` je geladenem Modell. `nacht_qwen4.sh` und `../agentik/swe_lauf.sh` tun das selbst
+(`produktion.sh`) und starten `ollama-container` danach nur, wenn er vorher lief. Die übrigen Skripte
+hier prüfen nur `ollama-container`. `mtp_tiefe_qwen4.py` und `mtp_whisper_daneben.py` messen gegen
+Ollama auf 11434 und brauchen den Container. (Bis dahin beschrieb diese Anleitung Ollama auf 11434 als
+Produktion.)
+
 ## Quant-Leiter: Rezepte nicht mischen
 
 Die Ollama-Library führt für qwen3.8:27b nur `q4_K_M`, `q8_0` und `bf16` — genau
@@ -88,7 +97,7 @@ Die Achse kommt daher geschlossen von unsloth (`qwen3.8-ud:*`); das Library-Tag
 cd scripts/ollama
 cp .env.example .env          # Pfad ggf. anpassen
 
-docker stop ollama-container  # Produktion muss aus sein
+# Produktion muss aus dem VRAM sein: llama-server entladen, siehe oben
 docker compose -f compose.bench.yml up -d
 
 ./import_gguf_quants.sh       # ~54 GiB von HuggingFace, einmalig
@@ -96,7 +105,6 @@ docker compose -f compose.bench.yml up -d
 ./run_matrix.sh --track-b     # Brücke zur Arbeit
 
 docker compose -f compose.bench.yml down
-docker start ollama-container # Produktion zurück
 ```
 
 `./run_matrix.sh --dry-run` zeigt vorher, was liefe.
@@ -114,8 +122,8 @@ $si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ S
 Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; ProcessStartupInformation = $si }
 ```
 
-Beenden mit `taskkill /PID <conhost-PID> /T /F`, danach `docker stop ollama-bench` und
-`docker start ollama-container`. Das Log schreibt das Skript selbst nach
+Beenden mit `taskkill /PID <conhost-PID> /T /F`, danach `docker stop ollama-bench`
+(und `docker start ollama-container`, nur falls er vorher lief). Das Log schreibt das Skript selbst nach
 `results/qwen4_probe/raw/nacht_<Startzeit>.log`; `tee` geht unter `conhost --headless`
 nicht (schreibt still nichts).
 

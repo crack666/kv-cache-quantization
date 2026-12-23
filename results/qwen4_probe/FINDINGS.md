@@ -368,7 +368,8 @@ Layer zwischen 0,38 und 4,4.
 Das Muster spricht für wenige Token mit riesigen Values, etwa Attention-Sinks.
 
 **Was das für die These heißt.** In der Arbeit trug die Spreizung der Key-Kurtosis von 0,9
-bis 23 die Korrelation mit |ΔPPL| (Spearman ρ ≈ 0,74). Beide neuen Modelle liegen am
+bis 23 die Korrelation mit |ΔPPL| (Spearman ρ = 0,76; bis
+23.12.2026 stand hier 0,74, der Wert des ersten Messlaufs). Beide neuen Modelle liegen am
 flachen Ende. Bei q8_0 bringt die Quantisierung keinem der beiden etwas über den
 Rauschboden hinaus, was die These vorhersagt. Bei q4_0 verteuern dagegen die Keys trotz
 flacher Verteilung (Qwen3.8 +0,0019 über dem nofa-Boden, Values +0,0010; Qwen4 je +0,005).
@@ -548,7 +549,7 @@ brauchte rund 5 h samt Bewertung und Download der Abbilder. Die Zahlen kommen au
 | Schritte je gelöster Aufgabe, Median | 40 | 27 |
 | Dauer je Aufgabe, Median | 1,4 min | 0,8 min |
 | Dauer je gelöster Aufgabe (Summe ÷ gelöst) | 3,2 min | 2,5 min |
-| Modellaufrufe gesamt | 3 623 | 2 707 |
+| Modellaufrufe mit gemessener Zeit (alle: 3 675 / 2 757) | 3 623 | 2 707 |
 | Modellaufruf, Median / Mittel | 0,8 / 1,3 s | 1,2 / 1,5 s |
 | Ausgabe-Token je Modellsekunde | 125 | 106 |
 | Aufrufe über 5 s (Anteil an der Modellzeit) | 86 (13 %) | 5 (1 %) |
@@ -886,7 +887,7 @@ Karte. Lohnen würde es sich für frei werdenden VRAM, also für einen der folge
 
 - genauere Gewichte (Q5/Q6 mit Experten im RAM)
 - längeren Kontext: Qwen4 kann 1 Mio. Token, und der KV-Cache wäre dabei mit q8_0 nur
-  10,4 GiB groß
+  10,6 GiB groß (2 720 MiB × 4; bis 23.12.2026 stand hier 10,4)
 - Embedder und Chatmodell gleichzeitig
 
 Gemessen ist davon nichts.

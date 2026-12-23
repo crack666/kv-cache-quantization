@@ -11,8 +11,9 @@ not do so clearly:
 
 - **Not clearly smarter.** On 50 real repository tasks (SWE-bench Verified) both models solve
   about the same number when each runs as its model card recommends: 44 vs 43 of 50. With
-  thinking off it is 36 vs 37. On six standard benchmarks the gap is at most 3 points, and none
-  of the differences is significant.
+  thinking off it is 36 vs 37. On five standard benchmarks without thinking the gap is at most
+  3 points. On AIME 2025 with thinking, Qwen4 is 13 points ahead, but on only 30 problems. None of
+  the differences is significant.
 - **The one lead is a trend, not proof.** Only when Qwen4 also thinks at the highest effort,
   `xhigh`, does it pull ahead: 49 vs 43, p = 0.07. That doubles its time.
 - **Faster at agentic work only when thinking.** Its decode is not faster than the dense 27B at
@@ -43,7 +44,8 @@ Decision for our own use: Qwen3.8-27B stays.
 | both `xhigh` | 43 | 49 | 7 / 1 | 0.07 |
 
 Thinking helps Qwen4 reliably: from 36 to 44 solved, 8 tasks won and none lost (p = 0.008).
-For Qwen3.8 thinking barely matters: 9 tasks won and 7 lost against its own run without thinking.
+For Qwen3.8 the gain is not proven: from 37 to 43 solved, 10 tasks won and 4 lost (p = 0.18). At 131k
+context only, thinking barely matters for it: 9 won and 7 lost.
 
 Qwen3.8 thinks so long at `xhigh` that 4 tasks hit the 131k context limit. We re-ran them at
 262k, the context we use in production, and it solved all 4. The table counts those re-runs.

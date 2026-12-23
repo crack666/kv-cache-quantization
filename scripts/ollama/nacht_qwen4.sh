@@ -20,7 +20,7 @@
 # Tor kann sie nicht von fremder unterscheiden (gpu-tor.ps1, "pruefen gehoert VOR den
 # Start"). Bis 04.12.2026 fragte er mit Auslastung; der erste Lauf brach so jeden Warmup
 # nach etwa 70 s ab und startete ihn neu, 67-mal in 81 Minuten ohne ein Ergebnis.
-# Produktions-Ollama ist waehrend des Laufs aus und kommt am Ende zurueck.
+# Die Produktion gibt waehrend des Laufs den VRAM frei (produktion.sh).
 #
 # Start ohne Fenster (endet nicht mit der Sitzung), siehe README.
 set -u
@@ -46,6 +46,7 @@ FRIST=$(date -d "$TAG ${ENDE_UHR:0:2}:${ENDE_UHR:2:2}" +%s)
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 tor_offen() { "${TOR[@]}" pruefen -Von "$VON" >/dev/null 2>&1; }
 tor_offen_im_lauf() { "${TOR[@]}" pruefen -Von "$VON" -GpuQuelle keine >/dev/null 2>&1; }
+. ./produktion.sh   # produktion_aus, produktion_an
 spaet() { [ "$(date +%s)" -ge "$FRIST" ]; }
 
 warte_tor() {
@@ -102,7 +103,7 @@ schritt() {
 
 log "Nachtlauf beginnt, Ende fuer neue Schritte $ENDE_UHR${NUR:+, nur: $NUR}"
 "${TOR[@]}" reservieren -Von "$VON" -Grund "Nachtlauf Qwen3.8 vs Qwen4 (ai-stack#206)" -Minuten 840 >>"$LOG" 2>&1
-docker stop ollama-container >>"$LOG" 2>&1 && log "Produktions-Ollama gestoppt"
+produktion_aus
 
 schritt q4-q8  q8_0 --model "$Q4"  --contexts 262144 --decode-tokens 256 --warmup-runs 1 --measure-runs 2 \
     --evals "${EVALS[@]}" --eval-think off --eval-ctx 32768 --eval-max-tokens 4096
@@ -114,9 +115,6 @@ schritt q4-q8-aime  q8_0 --model "$Q4"  --evals aime25 --eval-think on --eval-ct
 schritt q38-q8-aime q8_0 --model "$Q38" --evals aime25 --eval-think on --eval-ctx 40960 --eval-max-tokens 32768
 
 docker compose -f compose.bench.yml down >>"$LOG" 2>&1
-docker start ollama-container >>"$LOG" 2>&1
-for _ in $(seq 1 60); do curl -s -m 3 http://127.0.0.1:11434/api/version >/dev/null && break; sleep 2; done
-n=$(docker exec ollama-container ollama list 2>/dev/null | tail -n +2 | wc -l)
-log "Produktions-Ollama zurueck, $n Modelle in ollama list"
+produktion_an
 "${TOR[@]}" freigeben -Von "$VON" >>"$LOG" 2>&1
 log "Nachtlauf fertig"
