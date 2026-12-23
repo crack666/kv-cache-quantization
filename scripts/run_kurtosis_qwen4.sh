@@ -16,6 +16,8 @@
 #
 # Aufruf in WSL:  HF_DIR=~/ai-models/hf PY=~/.venvs/kvq/bin/python scripts/run_kurtosis_qwen4.sh
 # Nur ein Modell: MODELS=Qwen4-35B-A3B-FP8 scripts/run_kurtosis_qwen4.sh
+# Die FP8-Ordner liegen seit 23.12.2026 nicht mehr unter HF_DIR, sondern im NAS-Archiv
+# (software/AI/llm); vor einem neuen Lauf zurueckholen: ai-stack docs/MODELL_ARCHIV_NAS.md.
 set -u
 cd "$(dirname "$0")"
 HF_DIR=${HF_DIR:-$HOME/ai-models/hf}
