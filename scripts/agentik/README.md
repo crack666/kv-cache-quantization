@@ -80,7 +80,7 @@ würde sie also mitnehmen.
 
 **Archiv:** Trajektorien, Logs und Bewertungslogs sind nicht in Git. Eine Kopie der Ordner
 `agentik` und `agentik_denken` liegt auf der NAS unter
-`\\192.168.178.172\software\AI\kv-cache-quantization\results\qwen4_probe\` (07.12.2026,
+`software\AI\kv-cache-quantization\results\qwen4_probe\` (07.12.2026,
 1 798 Dateien, 182 MB, Anzahl und Bytes gegen das Original geprüft).
 
 **Test-Tags:** Sie legt `swe_lauf.sh` in der Bench-Instanz bei jedem Lauf neu an, im
@@ -132,8 +132,8 @@ Im Lauf mit Denken, in den Nachträgen und in `swe_kette.sh` liegt die Pause-Dat
 `agentik_denken\` statt `agentik\`. Die Kette endet nach dem pausierten Schritt;
 fortsetzen mit `swe_kette.sh` oder nur den offenen Schritten, etwa `swe_kette.sh xhigh kontext`.
 
-Der Lauf beendet die laufende Aufgabe. Dann holt er die Produktions-Ollama zurück, gibt das
-GPU-Tor frei, bewertet das Fertige und endet. Im Log steht danach `PAUSIERT`.
+Der Lauf beendet die laufende Aufgabe. Dann holt er die Produktion zurück
+(`../ollama/produktion.sh`), gibt das GPU-Tor frei, bewertet das Fertige und endet. Im Log steht danach `PAUSIERT`.
 
 **Fortsetzen:** denselben Befehl noch einmal starten. Dabei verschwindet die Pause-Datei.
 
@@ -160,10 +160,6 @@ Aufgabe geht dabei verloren, sie wird nach dem Öffnen wiederholt.
 
 ```powershell
 docker compose -f D:\ai\kv-cache-quantization\scripts\ollama\compose.bench.yml down
-```
-
-```powershell
-docker start ollama-container
 ```
 
 ```powershell
