@@ -8,7 +8,8 @@ Large Language Models* (Lennart Behr, M.Sc. Medieninformatik, BHT Berlin, 2026).
 The thesis (in German, English abstract) is on Zenodo: [doi.org/10.5281/zenodo.25233918](https://doi.org/10.5281/zenodo.25233918).
 
 We quantize the key-value cache of five open LLMs to INT8, INT4 and INT2 and measure memory,
-latency, perplexity and needle-in-a-haystack retrieval up to 32k tokens on one RTX 5090.
+latency and needle-in-a-haystack retrieval up to 32k tokens on one RTX 5090, and perplexity in
+windows of 4,096 tokens.
 
 <p align="center">
   <img src="results/figures/thesis/kurtosis_vs_ppl_delta.png" width="720"
@@ -17,7 +18,8 @@ latency, perplexity and needle-in-a-haystack retrieval up to 32k tokens on one R
 
 ## What we found
 
-- **Key kurtosis predicts tolerance** (Spearman ρ = 0.76, p = 0.010). Models whose key tensors
+- **Key kurtosis predicts tolerance** (Spearman ρ = 0.76, p = 0.010, INT4 and INT2 pooled over
+  five models, see [Limits](#limits)). Models whose key tensors
   are close to normally distributed shrug off quantization, heavy-tailed ones break. Every
   architectural metric we tried, the GQA ratio included, stays at |ρ| ≤ 0.49.
 - **INT8 is free.** |ΔPPL| < 0.005 on all five models, retrieval hits unchanged.
@@ -43,11 +45,30 @@ latency, perplexity and needle-in-a-haystack retrieval up to 32k tokens on one R
 | Gemma-4-E4B | 4:1 | 0.92 | 0.0009 | 0.19 |
 | Mistral-7B-v0.1 | 4:1 | 7.12 | 0.0020 | 0.14 |
 | Yi-1.5-9B | 8:1 | 8.77 | 0.0062 | 0.21 |
-| Qwen3-8B | 4:1 | 23.01 | 0.23 | 43.7 |
+| Qwen3-8B | 4:1 | 23.01 | 0.22 | 43.7 |
 | Qwen2-7B | 7:1 | 19.57 | 3052 | 35926 |
 
-Perplexity change on WikiText-2 at the longest context per model, as in the heatmap above, kurtosis from `results/tables/model_metrics_table.tex`.
+Perplexity change on the full WikiText-2 test set, sliding window of 4,096 tokens for every model, as in the heatmap above, kurtosis from `results/tables/model_metrics_table.tex`.
+(Until 26 December 2026 this line said "at the longest context per model", as the title inside the scatter plot still does, and the table gave 0.23 for Qwen3-8B at INT4; the raw value is 0.2248.)
 Backend: HQQ via HuggingFace Transformers, plus a KIVI variant for INT2.
+
+## Limits
+
+- **Five models.** Kurtosis was picked as a candidate on the same five models it is tested on, and
+  the pooled p-value counts each model twice. Per bit width ρ is 0.90 (INT4) and 0.80 (INT2), with
+  exact p = 0.083 and 0.133. The order has one exception: Qwen2-7B breaks harder than Qwen3-8B
+  despite its lower kurtosis.
+- **Perplexity says nothing about 32k.** It is measured in 4,096-token windows. Quality at longer
+  context rests on the needle test alone, 20 trials per configuration. Mistral-7B and Yi-1.5-9B find
+  only 50 % and 60 % of the needles even unquantized, because their attention window or trained
+  context ends at 4,096 tokens.
+- **The memory savings depend on the cache implementation.** Transformers 5.5.4 holds the cache twice
+  while it grows. With a preallocated cache the savings would be about half, and by our estimate all
+  five models would fit on a 24 GB card in FP16 (20.9–23.6 GB).
+- **The slowdown figures are for 32k tokens.** At 4k, prefill gets 47–204 % slower.
+- **|ΔPPL| hides the sign.** For Gemma-4-E4B at INT2 the perplexity falls by 0.19 instead of rising.
+
+Details are in the thesis, chapter 5.
 
 ## Run it
 

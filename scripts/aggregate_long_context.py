@@ -199,7 +199,7 @@ def generate_latex_table(rows: list[dict], path: Path):
     lines = [
         r"\begin{table}[htbp]",
         r"\centering",
-        r"\caption{Perplexity degradation ($\Delta$-PPL) by KV-cache quantization level at 32k context.}",
+        r"\caption{Perplexity degradation ($\Delta$-PPL) by KV-cache quantization level (WikiText-2, 4,096-token sliding window).}",
         r"\label{tab:delta_ppl_cross_model}",
         r"\begin{tabular}{l r r r r r}",
         r"\toprule",
