@@ -49,7 +49,7 @@ windows of 4,096 tokens.
 | Qwen2-7B | 7:1 | 19.57 | 3052 | 35926 |
 
 Perplexity change on the full WikiText-2 test set, sliding window of 4,096 tokens for every model, as in the heatmap above, kurtosis from `results/tables/model_metrics_table.tex`.
-(Until 26 December 2026 this line said "at the longest context per model", as the title inside the scatter plot still does, and the table gave 0.23 for Qwen3-8B at INT4; the raw value is 0.2248.)
+(Until 26 December 2026 this line said "at the longest context per model", as did the title inside the scatter plot, and the table gave 0.23 for Qwen3-8B at INT4; the raw value is 0.2248. The published thesis PDF still has the old plot title; the data points are the same.)
 Backend: HQQ via HuggingFace Transformers, plus a KIVI variant for INT2.
 
 ## Limits

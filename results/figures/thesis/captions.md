@@ -27,6 +27,8 @@ aller Transformer-Layer. Gefüllte Marker = INT2-HQQ, offene Marker = INT4-HQQ.
 Die horizontalen Trennlinien bei |Δ-PPL| = 0,01 (grün, »verlustfrei«) und
 |Δ-PPL| = 1,0 (rot, »kritisch«) markieren praxisrelevante Schwellenwerte.
 Spearman ρ und p-Wert sind im Plot annotiert.
+In der veröffentlichten PDF der Arbeit steht im Bildtitel noch »höchste verfügbare
+Kontextlänge je Modell«; der Titel ist seit 26.12.2026 berichtigt, die Werte sind gleich.
 
 **Befund:**  
 Es besteht eine starke positive Rangkorrelation zwischen Key-Kurtosis und
