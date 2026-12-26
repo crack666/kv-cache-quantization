@@ -6,7 +6,8 @@
     python auswertung.py ../../results/qwen4_probe/agentik_denken --run denken --modelle q4k q38k --kontext 262144
 
 Liest je Modell bericht_<run>-<m>.json (geloest oder nicht) und die Trajektorien
-<m>/<id>/<id>.traj.json (gitignored, liegen nur lokal). Die Schwierigkeit kommt aus dem
+<m>/<id>/<id>.traj.json (gitignored, liegen nur lokal). Fehlt eine Trajektorie, gelten die
+Werte aus der eingecheckten <m>/aufgaben.json, auch beim --export. Die Schwierigkeit kommt aus dem
 Datensatz SWE-bench/SWE-bench_Verified (Feld difficulty); ohne das Paket datasets fehlt
 nur diese Tabelle.
 
@@ -99,12 +100,15 @@ def main() -> None:
         b = json.loads((a.ordner / m / f"bericht_{a.run}-{m}.json").read_text(encoding="utf-8"))
         geloest[m] = set(b["resolved_ids"])
         ids = set(b["completed_ids"]) | set(b.get("empty_patch_ids", []))
-        daten[m] = {i: trajektorie(a.ordner / m, i, a.kontext) for i in ids}
+        # Ohne Trajektorien (frischer Klon) aus dem Export; sonst schriebe --export eine leere Datei.
+        export = a.ordner / m / "aufgaben.json"
+        bestand = json.loads(export.read_text(encoding="utf-8")) if export.exists() else {}
+        daten[m] = {i: trajektorie(a.ordner / m, i, a.kontext) or bestand.get(i) for i in ids}
         if a.export:
             aus = {i: {**x, "geloest": i in geloest[m],
                        "dauer": round(x["dauer"], 1), "modellzeit": round(x["modellzeit"], 1)}
                    for i, x in sorted(daten[m].items()) if x}
-            (a.ordner / m / "aufgaben.json").write_text(
+            export.write_text(
                 json.dumps(aus, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     gepaart = sorted(set(daten[A]) & set(daten[B]))
     print(f"Gepaarte Aufgaben: {len(gepaart)}\n")
