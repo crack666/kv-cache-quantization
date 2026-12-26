@@ -6,9 +6,8 @@
 # Legacy-Protokoll); neue Ergebnisse nach results/raw/long_context_v2/.
 set -uo pipefail
 
-SCRIPTS_DIR="/mnt/a/Users/crack.crackdesk/Documents/Beuth it up/Master 3/Wissenschaftliches Projekt/kv-cache-quantization/scripts"
-cd "$SCRIPTS_DIR"
-source /home/crack/.venvs/global/bin/activate
+cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
+source "${VENV:-$HOME/.venvs/global}/bin/activate"
 export CUDA_HOME=/usr/local/cuda-12.8
 
 OUT=../results/raw/long_context_v2
