@@ -70,7 +70,7 @@ fi
 # --- Download (idempotent, ueberspringt vollstaendige Dateien) ------------
 say "Schritt 1/3: GGUF-Leiter sicherstellen ..."
 MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -- bash -lc \
-  "bash '/mnt/d/Rettung_A/01_Dokumente/Beuth it up/Master 3/Wissenschaftliches Projekt/kv-cache-quantization/scripts/ollama/download_quants.sh'" \
+  "bash \"\$(wslpath '$(cygpath -m "$HERE/download_quants.sh")')\"" \
   2>&1 | tr -d '\0'
 say "Download abgeschlossen (Exit $?)."
 

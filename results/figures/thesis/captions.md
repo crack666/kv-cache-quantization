@@ -10,6 +10,10 @@ Alle Zahlen stammen aus `results/raw/long_context_final/` und `kv_distributions_
 Protokoll), etwa ρ ≈ 0,74, Gemma nur bis 8 192 Tokens und Qwen3-8B mit 38,3 GB. Die Abbildungen
 zeigten schon den aktuellen Lauf.
 
+Die Perplexität ist für jedes Modell auf dem ganzen WikiText-2-Testset mit einem Fenster von 4 096 Tokens
+gemessen (`ppl_tokens` in den Rohdaten), nicht bei der längsten Kontextlänge. Bis 26.12.2026 stand das in den
+Texten zu Abbildung 1 und 3 falsch; im Titel von Abbildung 1 steht es weiterhin so.
+
 ---
 
 ## Abbildung 1 — KV-Kurtosis als Prädiktor für Quantisierungs-Degradation
@@ -18,11 +22,13 @@ zeigten schon den aktuellen Lauf.
 
 **Abbildungsbeschriftung:**  
 Streudiagramm des absoluten Perplexitätsverlustes |Δ-PPL| (WikiText-2,
-höchste verfügbare Kontextlänge je Modell) über der mittleren Key-Kurtosis
+Fenster von 4 096 Tokens) über der mittleren Key-Kurtosis
 aller Transformer-Layer. Gefüllte Marker = INT2-HQQ, offene Marker = INT4-HQQ.
 Die horizontalen Trennlinien bei |Δ-PPL| = 0,01 (grün, »verlustfrei«) und
 |Δ-PPL| = 1,0 (rot, »kritisch«) markieren praxisrelevante Schwellenwerte.
 Spearman ρ und p-Wert sind im Plot annotiert.
+In der veröffentlichten PDF der Arbeit steht im Bildtitel noch »höchste verfügbare
+Kontextlänge je Modell«; der Titel ist seit 26.12.2026 berichtigt, die Werte sind gleich.
 
 **Befund:**  
 Es besteht eine starke positive Rangkorrelation zwischen Key-Kurtosis und
@@ -83,7 +89,7 @@ die Modellgewichte, bei langen Kontexten der Cache.
 **Abbildungsbeschriftung:**  
 Heatmap des absoluten Perplexitätsverlustes |Δ-PPL| (WikiText-2) für alle
 fünf Modelle und vier Quantisierungsstufen (INT8-HQQ, INT4-HQQ, INT2-HQQ,
-INT2-HQQ-KIVI) bei der höchsten verfügbaren Kontextlänge je Modell.
+INT2-HQQ-KIVI), gemessen mit einem Fenster von 4 096 Tokens.
 Farbskala: logarithmisch normiert, RdYlGn_r (Grün = gering, Rot = hoch).
 Zellbeschriftungen zeigen den numerischen |Δ-PPL|-Wert.
 

@@ -235,7 +235,7 @@ def plot_kurtosis_vs_ppl(summaries, kv_dists):
     ax.set_xlabel("Key-Kurtosis (mean, alle Layers)", fontsize=11)
     ax.set_ylabel("|Δ-PPL| (log scale)", fontsize=11)
     ax.set_title("KV-Kurtosis als Prädiktor für Quantisierungs-Degradation\n"
-                 "(höchste verfügbare Kontextlänge je Modell, WikiText-2)",
+                 "(Fenster von 4.096 Tokens für jedes Modell, WikiText-2)",
                  fontsize=12)
 
     # Risk-zone labels on right margin

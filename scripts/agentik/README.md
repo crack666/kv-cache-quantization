@@ -171,7 +171,7 @@ powershell -NoProfile -File D:\ai\CrackAgent\gpu-tor.ps1 freigeben -Von claude-q
 ```bash
 python status.py --stand ../../results/qwen4_probe/agentik
 python vergleich.py ../../results/qwen4_probe/agentik
-python auswertung.py ../../results/qwen4_probe/agentik --export   # in ~/.venvs/swe, braucht die Trajektorien
+python auswertung.py ../../results/qwen4_probe/agentik --export   # in ~/.venvs/swe; ohne Trajektorien gelten die Werte aus aufgaben.json
 ```
 
 Für den Lauf mit Denken `agentik_denken` als Ordner und `--run denken` anhängen. Die
