@@ -12,7 +12,8 @@ zeigten schon den aktuellen Lauf.
 
 Die Perplexität ist für jedes Modell auf dem ganzen WikiText-2-Testset mit einem Fenster von 4 096 Tokens
 gemessen (`ppl_tokens` in den Rohdaten), nicht bei der längsten Kontextlänge. Bis 26.12.2026 stand das in den
-Texten zu Abbildung 1 und 3 falsch; im Titel von Abbildung 1 steht es weiterhin so.
+Texten zu Abbildung 1 und 3 und im Bildtitel von Abbildung 1 falsch. (Bis 29.12.2026
+stand hier, der Bildtitel sei weiterhin falsch; er wurde im selben Zug wie die Texte berichtigt.)
 
 ---
 

@@ -11,6 +11,11 @@ BHT Berlin, 2026 (deutsch, mit englischem Abstract).
 Gegenüber der Abgabefassung fehlen Unterschrift, Matrikelnummer und die Eigenständigkeits- und
 KI-Erklärung; die Vorbemerkung zu den Vorarbeiten ist geblieben. Inhalt und Zahlen sind gleich.
 
+Wer die Arbeit aus der Quelle baut, bekommt seit 26.12.2026 im Streudiagramm Kurtosis gegen Perplexität
+einen anderen Bildtitel als in der veröffentlichten PDF: »Fenster von 4.096 Tokens für jedes Modell«
+statt »höchste verfügbare Kontextlänge je Modell«. Die PDF hier und auf Zenodo hat den alten Titel;
+die Werte im Bild sind gleich.
+
 ## Bauen (WSL, TeX Live)
 
 ```bash
