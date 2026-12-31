@@ -25,9 +25,14 @@ def load_all_results(folder: Path) -> list[dict]:
         if "summary" in p.name:
             continue
         try:
-            results.append(json.loads(p.read_text()))
+            data = json.loads(p.read_text())
         except (json.JSONDecodeError, OSError) as e:
             print(f"  WARN: skipping {p.name} — {e}")
+            continue
+        if "measurements" not in data:  # e.g. kernel_probe_validation.json
+            print(f"  WARN: skipping {p.name} — not a profiling result")
+            continue
+        results.append(data)
     return results
 
 
@@ -73,7 +78,15 @@ def build_rows(results: list[dict]) -> list[dict]:
         needle = r.get("benchmarks", {}).get("needle_in_haystack", {})
         needle_score = needle.get("success_rate") if needle else None
 
+        # Contexts skipped after an OOM are stubs without metrics (see profiler_suite.py).
+        skipped = [m["context_len"] for m in r["measurements"] if m.get("skipped")]
+        if skipped:
+            print(f"  WARN: {model} {kv_label}: no measurement at {skipped}, "
+                  "the tables show its longest measured context instead")
+
         for m in r["measurements"]:
+            if m.get("skipped"):
+                continue
             rows.append({
                 "model": model,
                 "kv_quant": kv_label,

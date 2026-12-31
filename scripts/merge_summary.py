@@ -38,6 +38,9 @@ def load_combo_jsons(folder: Path, model_filter: str | None = None) -> list[dict
             print(f"  WARN: skipping {p.name} — {e}")
             continue
 
+        if "measurements" not in data:  # e.g. kernel_probe_validation.json
+            print(f"  WARN: skipping {p.name} — not a profiling result")
+            continue
         if model_filter and data.get("model") != model_filter:
             continue
         data["_source_file"] = p.name
@@ -67,7 +70,9 @@ def make_summary_row(r: dict) -> dict:
         if kv.get("asymmetric"):
             kv_label += "(kivi)"
 
-    last_m = r["measurements"][-1] if r["measurements"] else {}
+    # Contexts skipped after an OOM are stubs without metrics (see profiler_suite.py).
+    ok_ms = [m for m in r["measurements"] if not m.get("skipped")]
+    last_m = ok_ms[-1] if ok_ms else {}
     ppl_ref = r.get("benchmarks", {}).get("perplexity", {}).get("value")
     ppl_quant = r.get("benchmarks", {}).get("perplexity_quantized", {}).get("value")
     ppl_delta = round(ppl_quant - ppl_ref, 4) if ppl_ref and ppl_quant else None
@@ -85,6 +90,7 @@ def make_summary_row(r: dict) -> dict:
         "vram_peak_mb": last_m.get("vram_peak_mb"),
         "vram_reserved_mb": last_m.get("vram_reserved_mb"),
         "vram_overflow": any(m.get("vram_overflow", False) for m in r["measurements"]),
+        "contexts_skipped": len(r["measurements"]) - len(ok_ms),
         "ppl": ppl_ref,
         "ppl_quant": ppl_quant,
         "ppl_delta": ppl_delta,
@@ -103,15 +109,22 @@ def print_summary_table(rows: list[dict]):
         ppl_str = f"{row['ppl']:.4f}" if row['ppl'] else "n/a"
         delta_str = f"{row['ppl_delta']:+.4f}" if row['ppl_delta'] is not None else "—"
         overflow = " ⚠️" if row.get("vram_overflow") else ""
+        if row["contexts_skipped"]:
+            overflow += f" (contexts skipped: {row['contexts_skipped']})"
+        prefill, decode, kv, vram = (
+            f"{row[key]:.{digits}f}{unit}" if row[key] is not None else "n/a"
+            for key, digits, unit in (("prefill_ms", 1, "ms"), ("decode_tok_s", 1, "t/s"),
+                                      ("kv_mb", 0, "MB"), ("vram_peak_mb", 0, "MB")))
         print(
             f"{row['backend']:<8} {row['kv_quant']:<16} {row['ctx']:>5} "
-            f"{row['prefill_ms']:>8.1f}ms {row['decode_tok_s']:>8.1f}t/s "
-            f"{row['kv_mb']:>7.0f}MB {row['vram_peak_mb']:>7.0f}MB "
+            f"{prefill:>10} {decode:>11} {kv:>9} {vram:>9} "
             f"{ppl_str:>8} {delta_str:>8}{overflow}"
         )
 
 
 def main():
+    # Δ, — and ⚠ break print() under Windows as soon as the output is redirected (cp1252).
+    sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description="Merge individual combo JSONs into a unified summary")
     p.add_argument("folder", type=Path, help="Directory containing per-combo JSON files")
     p.add_argument("--model", type=str, help="Model name to filter (e.g. 'Qwen/Qwen3-8B')")
@@ -192,7 +205,7 @@ def main():
     if output_path.exists():
         # Backup existing
         bak = output_path.with_suffix(".json.bak")
-        output_path.rename(bak)
+        output_path.replace(bak)  # rename() fails under Windows once a backup exists
         print(f"  Backed up existing summary to {bak.name}")
 
     summary = {
