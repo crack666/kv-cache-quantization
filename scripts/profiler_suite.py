@@ -465,9 +465,56 @@ def run_single_combination(
         if args.device == "cuda":
             torch.cuda.empty_cache()
 
-    # ── Benchmarks ───────────────────────────────────────────────────────
-    benchmarks = {}
+    # ── Assemble JSON v2 ─────────────────────────────────────────────────
+    benchmarks = {}  # filled below
+    timestamp = datetime.now()
+    model_short = model_id.split("/")[-1].lower().replace("-", "_")
+    quant_tag = kv_quant.replace("-", "_") if kv_quant != "none" else "fp16"
+    experiment_id = f"{model_short}_{attn_backend}_{quant_tag}_{timestamp.strftime('%Y%m%d_%H%M%S')}"
 
+    result = {
+        "schema_version": "2.0",
+        "experiment_id": experiment_id,
+        "timestamp": timestamp.isoformat(timespec="seconds"),
+        "model": model_id,
+        "model_config": info["model_config"],
+        "attn_backend": attn_backend,
+        "kv_quant": kv_cfg,
+        "environment": info["environment"],
+        "hardware": {
+            "vram_total_mb": round(vram_total_mb, 1),
+            "gpu_name": torch.cuda.get_device_properties(0).name if args.device == "cuda" else "n/a",
+        },
+        "config": {
+            "seed": args.seed,
+            "warmup_runs": args.warmup_runs,
+            "measure_runs": args.measure_runs,
+            "decode_tokens": args.decode_tokens,
+            "ppl_dataset": args.ppl_dataset,
+            "ppl_tokens": args.ppl_tokens,
+            "sdpa_force_repeat_kv": args.sdpa_force_repeat_kv,
+        },
+        "measurements": measurements,
+        "benchmarks": benchmarks,
+        "sdpa_kernel_probe": sdpa_kernel_probe,
+        "combo_elapsed_s": None,
+    }
+
+    # Save before the benchmarks as well: an OOM there (the needle test runs every context length again)
+    # must not discard the measurements. --patch can add the missing benchmarks later.
+    out_dir = Path(args.output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"{experiment_id}.json"
+
+    def _save():
+        result["combo_elapsed_s"] = round(time.time() - combo_t0, 1)
+        with open(out_path, "w") as f:
+            json.dump(result, f, indent=2)
+        print(f"\nSaved: {out_path}")
+
+    _save()
+
+    # ── Benchmarks ───────────────────────────────────────────────────────
     if "ppl" in args.benchmarks:
         from benchmarks.perplexity import compute_perplexity
 
@@ -549,49 +596,8 @@ def run_single_combination(
         benchmarks["needle_in_haystack_trials"] = needle_results["trials"]
         print(f"  Needle done  [stage: {time.time() - stage_t0:.0f}s]")
 
-    # ── Assemble JSON v2 ─────────────────────────────────────────────────
-    timestamp = datetime.now()
-    model_short = model_id.split("/")[-1].lower().replace("-", "_")
-    quant_tag = kv_quant.replace("-", "_") if kv_quant != "none" else "fp16"
-    experiment_id = f"{model_short}_{attn_backend}_{quant_tag}_{timestamp.strftime('%Y%m%d_%H%M%S')}"
-
-    combo_elapsed_s = round(time.time() - combo_t0, 1)
-
-    result = {
-        "schema_version": "2.0",
-        "experiment_id": experiment_id,
-        "timestamp": timestamp.isoformat(timespec="seconds"),
-        "model": model_id,
-        "model_config": info["model_config"],
-        "attn_backend": attn_backend,
-        "kv_quant": kv_cfg,
-        "environment": info["environment"],
-        "hardware": {
-            "vram_total_mb": round(vram_total_mb, 1),
-            "gpu_name": torch.cuda.get_device_properties(0).name if args.device == "cuda" else "n/a",
-        },
-        "config": {
-            "seed": args.seed,
-            "warmup_runs": args.warmup_runs,
-            "measure_runs": args.measure_runs,
-            "decode_tokens": args.decode_tokens,
-            "ppl_dataset": args.ppl_dataset,
-            "ppl_tokens": args.ppl_tokens,
-            "sdpa_force_repeat_kv": args.sdpa_force_repeat_kv,
-        },
-        "measurements": measurements,
-        "benchmarks": benchmarks,
-        "sdpa_kernel_probe": sdpa_kernel_probe,
-        "combo_elapsed_s": combo_elapsed_s,
-    }
-
-    # Save
-    out_dir = Path(args.output_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{experiment_id}.json"
-    with open(out_path, "w") as f:
-        json.dump(result, f, indent=2)
-    print(f"\nSaved: {out_path}")
+    if args.benchmarks:
+        _save()
 
     # Cleanup — aggressive release to prevent VRAM leak between combos
     # CRITICAL: delete closures that capture `model` BEFORE deleting model,

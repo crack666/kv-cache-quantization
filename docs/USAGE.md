@@ -114,7 +114,12 @@ python scripts/generate_thesis_plots.py       # figures into results/figures/the
 python scripts/pareto_analysis.py             # pareto_front.pdf/.png, budget table on stdout
 python scripts/verify_thesis_numbers.py       # thesis tables vs. raw JSONs, expects 0 deviations
 python scripts/verify_derived_numbers.py      # derived numbers in the text vs. CSV
+python -m unittest discover tests             # tests of the scripts, no GPU; the profiler tests need torch
 ```
+
+Contexts that ran out of memory are stored as stubs (`"skipped": true`). `aggregate_long_context.py` and
+`merge_summary.py` leave them out, use the longest measured context and say so. `profiler_suite.py` saves the
+measurements before it starts the benchmarks; if a benchmark runs out of memory, add it later with `--patch`.
 
 The older `aggregate_results.py` and `analyze_delta_ppl.py` live in `scripts/legacy/analysis/`.
 (Until 18.12.2026 this section pointed to them under `scripts/`, where they no longer exist.)
